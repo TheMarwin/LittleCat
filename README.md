@@ -1,6 +1,6 @@
 # 🐈 LittleCat — Desktop Pet Cat (Windows Only)
 
-**English** · [فارسی](README.fa.md) · [GitHub](https://github.com/TheMarwin/LittleCat)
+**English** · [فارسی](README.fa.md) ·
 
 > New: 10 languages (English default), "Real cat" mode (lying-down sleep, yarn ball, licking, scratching, playing with cursor, purring), 12 built-in sounds, and single-sound playback for Mechvibes packs with random per-key selection.
 
