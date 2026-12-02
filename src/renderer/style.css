@@ -1,0 +1,47 @@
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none; -webkit-user-select: none; }
+body.green { background: #00ff00; }            /* green-screen mode: opaque chroma key */
+#stage { position: fixed; inset: 0; }
+#stage svg { width: 100%; height: 100%; display: block; pointer-events: none; overflow: visible; }
+
+/* only the cat itself is clickable; everything else lets clicks fall through */
+[data-hit] { pointer-events: visiblePainted; cursor: grab; }
+[data-hit="head"] { cursor: pointer; }
+body.locked [data-hit] { pointer-events: none; }
+
+/* coat colours (set as CSS variables on the <svg>) */
+.fur { fill: var(--fur); }
+.belly { fill: var(--belly); }
+.pts { fill: var(--pts); }
+.ear-in { fill: var(--ear-in); }
+.eye-fill { fill: var(--eye); }
+.pupil { fill: var(--pupil); }
+.nose { fill: var(--nose); }
+.eye-s { fill: none; stroke: var(--eye); stroke-width: 4.6; stroke-linecap: round; }
+.outline { stroke: var(--outline); stroke-width: 1.8; stroke-linejoin: round; }
+.outline-s { stroke: var(--outline); }
+.fur-s { stroke: var(--fur); }
+.pts-s { stroke: var(--pts); }
+.tip-s { stroke: var(--tip); }
+.whisk { stroke: var(--whisker); }
+.rim { fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; opacity: var(--rim); }
+.mouse-top { fill: var(--mouse); }
+.mouse-side { fill: var(--mouse-side); }
+.mouse-wheel { fill: rgba(0, 0, 0, 0.16); }
+.case { fill: var(--case); stroke: rgba(255, 255, 255, 0.1); stroke-width: 1; }
+.case-side { fill: var(--case-side); }
+.key-top { fill: var(--kb); stroke: var(--key-ring, none); stroke-width: 1; }
+.key-side { fill: var(--kb-side); }
+.key-accent .key-top { fill: var(--kb-accent); }
+.key-accent .key-side { fill: var(--kb-accent-side); }
+.z-text { fill: #fff; stroke: rgba(0, 0, 0, 0.5); stroke-width: 3px; paint-order: stroke; }
+
+/* little lock button */
+#lockBtn {
+  position: fixed; right: 4px; bottom: 4px; width: 24px; height: 24px; padding: 0;
+  display: grid; place-items: center; border-radius: 50%; border: 0; cursor: pointer;
+  color: #fff; background: rgba(20, 20, 24, 0.72); opacity: 0; transition: opacity 0.15s;
+}
+body.hovering #lockBtn { opacity: 0.55; }
+body.locked #lockBtn { opacity: 0.6; }
+#lockBtn:hover { opacity: 1 !important; }
+body:not(.locked) #lockShackle { d: path("M8 11V8a4 4 0 0 1 7.5-2"); }

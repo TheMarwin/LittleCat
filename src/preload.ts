@@ -1,0 +1,26 @@
+// Preload: exposes a tiny, typed bridge to the renderer. No Node access leaks through.
+import { contextBridge, ipcRenderer } from 'electron'
+import type { PetApi } from './shared/types'
+
+const api: PetApi = {
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  onSettings: (cb) => { ipcRenderer.on('settings', (_e, s) => cb(s)) },
+  onKey: (cb) => { ipcRenderer.on('key', (_e, m) => cb(m)) },
+  onMouse: (cb) => { ipcRenderer.on('mouse', (_e, m) => cb(m)) },
+  onCursor: (cb) => { ipcRenderer.on('cursor', (_e, m) => cb(m)) },
+  onVisible: (cb) => { ipcRenderer.on('visible', (_e, v) => cb(v)) },
+  setIgnoreMouse: (ignore) => ipcRenderer.send('pet:ignore', ignore),
+  dragStart: () => ipcRenderer.send('pet:dragStart'),
+  reportSleeping: (s) => ipcRenderer.send('pet:sleeping', s),
+  openSettings: () => ipcRenderer.send('app:openSettings'),
+  resetPosition: () => ipcRenderer.send('app:resetPosition'),
+  importSoundPack: (kind) => ipcRenderer.invoke('sound:import', kind),
+  deleteSoundPack: (id) => ipcRenderer.invoke('sound:delete', id),
+  getSoundPack: (id) => ipcRenderer.invoke('sound:get', id),
+  getVersion: () => ipcRenderer.invoke('app:version'),
+  openGithub: () => ipcRenderer.send('app:openGithub'),
+  quit: () => ipcRenderer.send('app:quit')
+}
+
+contextBridge.exposeInMainWorld('api', api)

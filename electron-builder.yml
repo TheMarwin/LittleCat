@@ -1,0 +1,27 @@
+appId: com.marwin.littlecat
+productName: LittleCat
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - resources/**/*   # tray + window icons are loaded from here at runtime (they were missing from the exe before)
+  - package.json
+asar: true
+asarUnpack:
+  - node_modules/uiohook-napi/**
+npmRebuild: false          # uiohook-napi ships prebuilt N-API binaries, no compiler needed
+win:
+  icon: build/icon.ico
+  target:
+    - { target: nsis, arch: [x64] }       # installer: LittleCat-Setup-x.y.z.exe
+    - { target: portable, arch: [x64] }   # single exe, no install
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  runAfterFinish: true
+  artifactName: LittleCat-Setup-${version}.exe
+portable:
+  artifactName: LittleCat-Portable-${version}.exe

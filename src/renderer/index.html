@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:*" />
+    <title>LittleCat</title>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <button id="lockBtn" title="Lock / unlock click-through" aria-label="Lock">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="5" y="11" width="14" height="9" rx="2" /><path id="lockShackle" d="M8 11V8a4 4 0 0 1 8 0v3" />
+      </svg>
+    </button>
+    <script type="module" src="./pet.ts"></script>
+  </body>
+</html>

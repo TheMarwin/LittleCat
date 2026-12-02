@@ -1,0 +1,48 @@
+{
+  "name": "littlecat-desktop-pet",
+  "productName": "LittleCat",
+  "version": "1.0.1",
+  "description": "A cute 2D desktop cat that types and clicks along with you (Windows).",
+  "main": "./out/main/index.js",
+  "author": "MarwinVPN",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "build:code": "electron-vite build",
+    "build": "electron-vite build && node scripts/bump-version.mjs && electron-builder --win --x64",
+    "web-demo": "vite --config vite.web.config.ts",
+    "build:keep": "electron-vite build && electron-builder --win --x64"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "electron-store": "^8.2.0",
+    "uiohook-napi": "^1.5.5"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^22.0.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.0.0",
+    "electron-vite": "^6.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^7.0.0"
+  },
+  "homepage": "https://github.com/TheMarwin/LittleCat#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TheMarwin/LittleCat.git"
+  },
+  "bugs": {
+    "url": "https://github.com/TheMarwin/LittleCat/issues"
+  },
+  "keywords": [
+    "desktop-pet",
+    "electron",
+    "cat",
+    "windows",
+    "mechvibes"
+  ]
+}

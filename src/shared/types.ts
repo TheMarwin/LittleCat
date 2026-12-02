@@ -1,0 +1,148 @@
+// Types + defaults shared by main, preload and both renderer windows.
+import type { Lang } from './i18n'
+
+export interface Coat {
+  name: string
+  fur: string        // body + head
+  belly: string      // chest patch
+  earInner: string
+  tailTip: string
+  points: string     // ears (outer), paws, legs, tail, face mask (same as fur for solid cats)
+  eye: string        // iris colour (also used as the key "accent" glow)
+  keyboard: string
+  keyAccent: string  // the orange keys
+  mouse: string
+  nose: string
+  patches?: [string, string] | null // calico patch colours
+}
+
+export type Behavior = 'monitor' | 'cat'
+export type KbStyle = 'compact' | 'gaming' | 'retro' | 'round'
+export type MouseStyle = 'modern' | 'gaming' | 'retro'
+export interface SoundPackInfo { id: string; name: string }
+
+export type SizePreset = 'mini' | 'small' | 'medium' | 'large' | 'custom'
+
+export interface Settings {
+  coat: string                // preset id, or "custom:<name>"
+  customCoats: Coat[]
+  draftCoat: Coat | null      // live preview while editing in the creator
+  sizePreset: SizePreset
+  scale: number
+  opacity: number             // 0.3 .. 1
+  locked: boolean             // click-through
+  greenScreen: boolean
+  soundOn: boolean
+  volume: number              // 0 .. 1
+  purrOn: boolean
+  lettersOn: boolean
+  privacy: boolean
+  behavior: Behavior          // monitor = types/clicks along with you, cat = acts like a real cat
+  followMouse: boolean        // cat pushes the mouse when the real one moves
+  fat: number                 // 0 = slim/normal (default) .. 1 = very chubby (body)
+  faceFat: number             // extra face/cheek chubbiness on top of the body share
+  soundProfile: string        // builtin id or "pack:<id>"
+  soundPacks: SoundPackInfo[] // imported Mechvibes packs
+  kbStyle: KbStyle
+  mouseStyle: MouseStyle
+  packRandom: boolean         // imported packs: one random key sound per press
+  lang: Lang
+  autoLaunch: boolean
+  position: { x: number; y: number } | null
+}
+
+export const BASE_W = 420
+export const BASE_H = 440
+
+export const SIZE_PRESETS: Record<Exclude<SizePreset, 'custom'>, number> = {
+  mini: 0.45,   // ~190px wide
+  small: 0.7,
+  medium: 1,
+  large: 1.4
+}
+
+const BLACK: Coat = {
+  name: 'Black', fur: '#0b0b0d', belly: '#0b0b0d', earInner: '#17171b', tailTip: '#0b0b0d',
+  points: '#0b0b0d', eye: '#c9e834', keyboard: '#f3f2ee', keyAccent: '#f1a63a', mouse: '#f5f5f3', nose: '#1a1a1d'
+}
+
+export const PRESETS: Record<string, Coat> = {
+  black: BLACK,
+  siamese: { ...BLACK, name: 'Siamese', fur: '#eadcc6', belly: '#f6eddf', earInner: '#7a5b50', tailTip: '#4b3a34', points: '#4b3a34', eye: '#69b4ee', nose: '#8a6a62' },
+  orange: { ...BLACK, name: 'Orange Tabby', fur: '#e8913a', belly: '#f7d7ab', earInner: '#f4b592', tailTip: '#c96d1f', points: '#e8913a', eye: '#9fd65a', nose: '#d77f80' },
+  white: { ...BLACK, name: 'White', fur: '#f7f7f5', belly: '#ffffff', earInner: '#f6b9c1', tailTip: '#f7f7f5', points: '#f7f7f5', eye: '#55aee9', nose: '#f0a0aa' },
+  grey: { ...BLACK, name: 'Grey', fur: '#8d9099', belly: '#b9bcc4', earInner: '#c9a0a8', tailTip: '#6f727b', points: '#8d9099', eye: '#e8c630', nose: '#b87f88' },
+  calico: { ...BLACK, name: 'Calico', fur: '#f5f2eb', belly: '#ffffff', earInner: '#f2b0b0', tailTip: '#1c1c1f', points: '#f5f2eb', eye: '#d9a030', nose: '#eba0a4', patches: ['#e08a2c', '#1c1c1f'] }
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  coat: 'black',
+  customCoats: [],
+  draftCoat: null,
+  sizePreset: 'medium',
+  scale: 1,
+  opacity: 1,
+  locked: false,
+  greenScreen: false,
+  soundOn: true,
+  volume: 0.5,
+  purrOn: true,
+  lettersOn: true,
+  privacy: false,
+  behavior: 'monitor',
+  followMouse: true,
+  fat: 0,
+  faceFat: 0.3,
+  soundProfile: 'cream',
+  soundPacks: [],
+  kbStyle: 'compact',
+  mouseStyle: 'modern',
+  packRandom: true,
+  lang: 'en',
+  autoLaunch: false,
+  position: null
+}
+
+export const SOUND_PROFILES = ['cream', 'blue', 'brown', 'red', 'topre', 'laptop', 'buckling', 'typewriter', 'wood', 'marble', 'pop', 'chip'] as const
+
+export function resolveCoat(s: Settings): Coat {
+  if (s.coat === 'custom-draft' && s.draftCoat) return s.draftCoat
+  if (s.coat.startsWith('custom:')) {
+    const name = s.coat.slice(7)
+    const c = s.customCoats.find((x) => x.name === name)
+    if (c) return c
+  }
+  return PRESETS[s.coat] ?? PRESETS.black
+}
+
+// Messages from main -> renderer. NOTE: key events carry ONLY the numeric key code.
+export interface KeyMsg { t: 0 | 1; c: number }                 // 1 = down, 0 = up
+export interface MouseMsg { t: 'down' | 'up' | 'wheel'; b?: number; d?: number }
+export interface CursorMsg { x: number; y: number }             // DIP, relative to the pet window
+
+export interface SoundPackData { config: Record<string, unknown>; files: Record<string, Uint8Array> }
+
+export interface PetApi {
+  getSettings(): Promise<Settings>
+  setSettings(patch: Partial<Settings>): Promise<Settings>
+  onSettings(cb: (s: Settings) => void): void
+  onKey(cb: (m: KeyMsg) => void): void
+  onMouse(cb: (m: MouseMsg) => void): void
+  onCursor(cb: (m: CursorMsg) => void): void
+  onVisible(cb: (v: boolean) => void): void
+  setIgnoreMouse(ignore: boolean): void
+  dragStart(): void
+  reportSleeping(sleeping: boolean): void
+  openSettings(): void
+  resetPosition(): void
+  importSoundPack(kind: 'folder' | 'zip'): Promise<{ ok: boolean; error?: string; id?: string }>
+  deleteSoundPack(id: string): Promise<void>
+  getSoundPack(id: string): Promise<SoundPackData | null>
+  getVersion(): Promise<string>
+  openGithub(): void
+  quit(): void
+}
+
+declare global {
+  interface Window { api: PetApi }
+}

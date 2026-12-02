@@ -1,0 +1,99 @@
+// Floating things: key-cap letters, hearts (head pats) and "Z z z" (sleep). Plain SVG nodes that
+// are created on demand and removed when their life ends.
+const NS = 'http://www.w3.org/2000/svg'
+const mk = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}) => {
+  const e = document.createElementNS(NS, tag)
+  for (const k in attrs) e.setAttribute(k, String(attrs[k]))
+  return e
+}
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
+
+interface P {
+  el: SVGGElement
+  kind: 'cap' | 'heart' | 'z'
+  age: number
+  life: number
+  x: number
+  y: number
+  drift: number
+}
+
+export class Particles {
+  private list: P[] = []
+  static readonly MAX_CAPS = 5
+
+  constructor(private layer: SVGGElement) {}
+
+  /** A key-cap that rises ~40px and fades out over ~700ms. At most 5 at once. */
+  keycap(x: number, y: number, label: string) {
+    const caps = this.list.filter((p) => p.kind === 'cap')
+    while (caps.length >= Particles.MAX_CAPS) this.remove(caps.shift()!)
+    const w = label.length > 2 ? 36 : label.length === 2 ? 28 : 24
+    const g = mk('g')
+    g.appendChild(mk('rect', { x: -w / 2, y: -10, width: w, height: 24, rx: 6, fill: 'rgba(0,0,0,.28)' }))
+    g.appendChild(mk('rect', { x: -w / 2, y: -12, width: w, height: 24, rx: 6, fill: '#fff', stroke: '#cfcfd3', 'stroke-width': 1.2 }))
+    const t = mk('text', {
+      y: 4.6, 'text-anchor': 'middle', 'font-size': label.length > 2 ? 10 : 14, 'font-weight': 700,
+      'font-family': 'Segoe UI, Arial, sans-serif', fill: '#1d1d22'
+    })
+    t.textContent = label
+    g.appendChild(t)
+    this.add({ el: g, kind: 'cap', age: 0, life: 0.7, x: Math.min(395, Math.max(25, x)), y, drift: 0 })
+  }
+
+  heart(x: number, y: number) {
+    const g = mk('g')
+    g.appendChild(mk('path', { d: 'M0 6 C-13 -3 -9 -14 0 -8 C9 -14 13 -3 0 6 Z', fill: '#ff7aa8', stroke: '#e24a82', 'stroke-width': 1 }))
+    this.add({ el: g, kind: 'heart', age: 0, life: 1.1, x, y, drift: (Math.random() - 0.5) * 16 })
+  }
+
+  zzz(x: number, y: number, size: number) {
+    const g = mk('g')
+    const t = mk('text', { 'text-anchor': 'middle', 'font-weight': 800, 'font-size': size, 'font-family': 'Segoe UI, Arial, sans-serif', class: 'z-text' })
+    t.textContent = 'Z'
+    g.appendChild(t)
+    this.add({ el: g, kind: 'z', age: 0, life: 2.6, x, y, drift: 14 })
+  }
+
+  private add(p: P) {
+    this.layer.appendChild(p.el)
+    this.list.push(p)
+    this.apply(p)
+  }
+
+  private remove(p: P) {
+    p.el.remove()
+    const i = this.list.indexOf(p)
+    if (i >= 0) this.list.splice(i, 1)
+  }
+
+  clear() { for (const p of [...this.list]) this.remove(p) }
+
+  update(dt: number) {
+    for (const p of [...this.list]) {
+      p.age += dt
+      if (p.age >= p.life) this.remove(p)
+      else this.apply(p)
+    }
+  }
+
+  private apply(p: P) {
+    const k = p.age / p.life
+    let rise = 0, op = 1, sc = 1
+    if (p.kind === 'cap') {
+      rise = 40 * easeOut(k)
+      op = k < 0.35 ? 1 : 1 - (k - 0.35) / 0.65
+      sc = Math.min(1, 0.6 + p.age / 0.08 * 0.4)
+    } else if (p.kind === 'heart') {
+      rise = 46 * easeOut(k)
+      op = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4
+      sc = 0.6 + 0.5 * Math.min(1, k * 3)
+    } else {
+      rise = 38 * k
+      op = k < 0.15 ? k / 0.15 : k > 0.65 ? 1 - (k - 0.65) / 0.35 : 1
+    }
+    const sway = p.kind === 'cap' ? 0 : Math.sin(k * 5) * 4 + p.drift * k
+    p.el.setAttribute('transform', `translate(${(p.x + sway).toFixed(1)} ${(p.y - rise).toFixed(1)}) scale(${sc.toFixed(2)})`)
+    p.el.setAttribute('opacity', Math.max(0, op).toFixed(2))
+  }
+}

@@ -1,0 +1,368 @@
+// LittleCat – Electron main process (Windows).
+//  - transparent, frameless, always-on-top pet window that never steals focus
+//  - tray icon + menu, settings window
+//  - global input hook (see inputHook.ts), cursor polling for eye tracking
+//  - settings persistence (electron-store), remembered window position, start-with-Windows
+//  - hard block on every network request: the app never talks to the internet
+import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron'
+import { join } from 'node:path'
+import Store from 'electron-store'
+import { BASE_H, BASE_W, DEFAULT_SETTINGS, type Settings } from './shared/types'
+import { startInput, stopInput } from './inputHook'
+import { isLang, t } from './shared/i18n'
+import { deletePack, importFolder, importZip, readPack } from './soundPacks'
+import trayIconPath from '../resources/tray.ico?asset'
+import appIconPath from '../resources/icon.png?asset'
+
+const store = new Store<Settings>({ defaults: DEFAULT_SETTINGS })
+
+let pet: BrowserWindow | null = null
+let settingsWin: BrowserWindow | null = null
+let tray: Tray | null = null
+
+// ───────────────────────── helpers ─────────────────────────
+
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
+
+function petSize() {
+  const s = store.get('scale')
+  return { width: Math.round(BASE_W * s), height: Math.round(BASE_H * s) }
+}
+
+function isOnScreen(r: { x: number; y: number; width: number; height: number }) {
+  return screen.getAllDisplays().some((d) => {
+    const a = d.workArea
+    const ox = Math.min(r.x + r.width, a.x + a.width) - Math.max(r.x, a.x)
+    const oy = Math.min(r.y + r.height, a.y + a.height) - Math.max(r.y, a.y)
+    return ox > 60 && oy > 60
+  })
+}
+
+function defaultBounds() {
+  const { width, height } = petSize()
+  const wa = screen.getPrimaryDisplay().workArea
+  return { x: wa.x + wa.width - width - 40, y: wa.y + wa.height - height - 10, width, height }
+}
+
+function initialBounds() {
+  const { width, height } = petSize()
+  const saved = store.get('position')
+  if (saved && isOnScreen({ x: saved.x, y: saved.y, width, height })) {
+    return { x: Math.round(saved.x), y: Math.round(saved.y), width, height }
+  }
+  return defaultBounds()
+}
+
+function loadPage(win: BrowserWindow, page: 'index' | 'settings') {
+  const devUrl = process.env['ELECTRON_RENDERER_URL']
+  if (!app.isPackaged && devUrl) void win.loadURL(`${devUrl}/${page}.html`)
+  else void win.loadFile(join(__dirname, `../renderer/${page}.html`))
+}
+
+const webPrefs = () => ({
+  preload: join(__dirname, '../preload/index.js'),
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  spellcheck: false
+})
+
+// ───────────────────── network lockdown ─────────────────────
+
+function lockDownNetwork() {
+  const ses = session.defaultSession
+  ses.webRequest.onBeforeRequest((details, cb) => {
+    const u = details.url
+    const local =
+      u.startsWith('file://') || u.startsWith('devtools://') || u.startsWith('data:') || u.startsWith('blob:')
+    // The Vite dev server is only reachable in `npm run dev`.
+    const dev = !app.isPackaged && /^(https?|wss?):\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test(u)
+    cb({ cancel: !(local || dev) })
+  })
+  ses.setPermissionRequestHandler((_wc, _perm, done) => done(false))
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('will-navigate', (ev) => ev.preventDefault())
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  })
+}
+
+// ───────────────────── settings plumbing ─────────────────────
+
+function sanitize(p: Partial<Settings>): Partial<Settings> {
+  const out: Partial<Settings> = {}
+  for (const k of Object.keys(p) as (keyof Settings)[]) {
+    if (!(k in DEFAULT_SETTINGS)) continue
+    ;(out as Record<string, unknown>)[k] = p[k]
+  }
+  if (out.scale !== undefined) out.scale = clamp(Number(out.scale) || 1, 0.3, 2.2)
+  if (out.opacity !== undefined) out.opacity = clamp(Number(out.opacity) || 1, 0.3, 1)
+  if (out.fat !== undefined) out.fat = clamp(Number(out.fat) || 0, 0, 1)
+  if (out.faceFat !== undefined) out.faceFat = clamp(Number(out.faceFat) || 0, 0, 1)
+  if (out.lang !== undefined && !isLang(out.lang)) delete out.lang
+  if (out.behavior !== undefined && out.behavior !== 'monitor' && out.behavior !== 'cat') delete out.behavior
+  if (out.volume !== undefined) out.volume = clamp(Number(out.volume) || 0, 0, 1)
+  return out
+}
+
+function broadcast() {
+  const s = store.store
+  for (const w of [pet, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('settings', s)
+}
+
+function applyPatch(raw: Partial<Settings>): Settings {
+  const p = sanitize(raw)
+  store.set(p)
+  if ('scale' in p) resizePet()
+  if ('autoLaunch' in p) applyAutoLaunch()
+  if ('locked' in p || 'privacy' in p || 'lang' in p) rebuildTrayMenu()
+  if ('lang' in p && settingsWin && !settingsWin.isDestroyed()) settingsWin.setTitle(t(store.get('lang'), 'win_title'))
+  broadcast()
+  return store.store
+}
+
+/** Keep the cat's bottom-centre fixed when the size changes. */
+function resizePet() {
+  if (!pet || pet.isDestroyed()) return
+  const b = pet.getBounds()
+  const { width, height } = petSize()
+  const x = Math.round(b.x + b.width / 2 - width / 2)
+  const y = Math.round(b.y + b.height - height)
+  pet.setBounds({ x, y, width, height })
+  store.set('position', { x, y })
+}
+
+function applyAutoLaunch() {
+  if (!app.isPackaged) return // only meaningful for the installed .exe
+  // For the portable build the real exe path is in PORTABLE_EXECUTABLE_FILE (execPath is a temp copy).
+  const exe = process.env['PORTABLE_EXECUTABLE_FILE'] || process.execPath
+  app.setLoginItemSettings({ openAtLogin: store.get('autoLaunch'), path: exe, args: [] })
+}
+
+// ───────────────────────── pet window ─────────────────────────
+
+function createPet() {
+  const b = initialBounds()
+  pet = new BrowserWindow({
+    ...b,
+    transparent: true,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    hasShadow: false,
+    alwaysOnTop: true,
+    skipTaskbar: true, // lives only in the tray, never as a taskbar button
+    focusable: false, // clicking the cat must never steal focus from what you're typing in
+    show: false,
+    backgroundColor: '#00000000',
+    icon: nativeImage.createFromPath(appIconPath),
+    webPreferences: { ...webPrefs(), autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false }
+  })
+  pet.setAlwaysOnTop(true, 'screen-saver') // stays above borderless-fullscreen games
+  pet.setIgnoreMouseEvents(true, { forward: true }) // renderer toggles this on hover (click-through by default)
+  loadPage(pet, 'index')
+  pet.once('ready-to-show', () => pet?.showInactive())
+  pet.on('show', () => notifyVisible(true))
+  pet.on('hide', () => notifyVisible(false))
+  pet.on('closed', () => { pet = null })
+}
+
+function notifyVisible(v: boolean) {
+  if (pet && !pet.isDestroyed()) pet.webContents.send('visible', v)
+  rebuildTrayMenu()
+  v ? startPoll() : stopPoll()
+}
+
+function toggleVisible() {
+  if (!pet) return
+  pet.isVisible() ? pet.hide() : pet.showInactive()
+}
+
+function resetPosition() {
+  if (!pet) return
+  const b = defaultBounds()
+  pet.setBounds(b)
+  store.set('position', { x: b.x, y: b.y })
+  pet.showInactive()
+}
+
+// Keep the window on top of fullscreen apps that grab the topmost slot.
+setInterval(() => {
+  if (pet && !pet.isDestroyed() && pet.isVisible()) {
+    pet.setAlwaysOnTop(true, 'screen-saver')
+    pet.moveTop()
+  }
+}, 2500)
+
+// ──────────────── cursor polling (eye tracking) ────────────────
+// Electron gives us the cursor position in DIP for the whole virtual desktop, so multi-monitor and
+// display scaling work: we send it relative to the pet window's top-left corner.
+
+let pollMs = 16
+let pollTimer: NodeJS.Timeout | null = null
+let lastCur = { x: -1e9, y: -1e9 }
+
+function pollCursor() {
+  if (!pet || pet.isDestroyed()) return
+  const p = screen.getCursorScreenPoint()
+  if (p.x === lastCur.x && p.y === lastCur.y) return
+  lastCur = p
+  const b = pet.getBounds()
+  pet.webContents.send('cursor', { x: p.x - b.x, y: p.y - b.y })
+}
+function startPoll() { stopPoll(); pollTimer = setInterval(pollCursor, pollMs) }
+function stopPoll() { if (pollTimer) clearInterval(pollTimer); pollTimer = null }
+
+// ───────────────────────── dragging ─────────────────────────
+
+let drag: { dx: number; dy: number; w: number; h: number; timer: NodeJS.Timeout } | null = null
+
+function startDrag() {
+  if (!pet) return
+  stopDrag(false)
+  const c = screen.getCursorScreenPoint()
+  const b = pet.getBounds()
+  const timer = setInterval(() => {
+    if (!pet || !drag) return
+    const p = screen.getCursorScreenPoint()
+    pet.setBounds({ x: p.x - drag.dx, y: p.y - drag.dy, width: drag.w, height: drag.h })
+  }, 8)
+  drag = { dx: c.x - b.x, dy: c.y - b.y, w: b.width, h: b.height, timer }
+}
+
+function stopDrag(save = true) {
+  if (!drag) return
+  clearInterval(drag.timer)
+  drag = null
+  if (save && pet) {
+    const b = pet.getBounds()
+    store.set('position', { x: b.x, y: b.y }) // remembered for the next launch
+  }
+}
+
+// ─────────────────────── settings window ───────────────────────
+
+function openSettings() {
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    settingsWin.show()
+    settingsWin.focus()
+    return
+  }
+  settingsWin = new BrowserWindow({
+    width: 580,
+    height: 800,
+    minWidth: 480,
+    minHeight: 560,
+    title: t(store.get('lang'), 'win_title'),
+    backgroundColor: '#17181c',
+    autoHideMenuBar: true,
+    icon: nativeImage.createFromPath(appIconPath),
+    webPreferences: webPrefs()
+  })
+  settingsWin.setMenu(null)
+  loadPage(settingsWin, 'settings')
+  settingsWin.on('closed', () => { settingsWin = null })
+}
+
+// ───────────────────────── tray ─────────────────────────
+
+function rebuildTrayMenu() {
+  if (!tray) return
+  const s = store.store
+  const L = s.lang
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: pet?.isVisible() ? t(L, 'tray_hide') : t(L, 'tray_show'), click: toggleVisible },
+      { label: t(L, 'tray_settings'), click: openSettings },
+      { type: 'separator' },
+      { label: t(L, 'tray_lock'), type: 'checkbox', checked: s.locked, click: (i) => applyPatch({ locked: i.checked }) },
+      { label: t(L, 'tray_privacy'), type: 'checkbox', checked: s.privacy, click: (i) => applyPatch({ privacy: i.checked }) },
+      { type: 'separator' },
+      { label: t(L, 'tray_quit'), click: () => app.quit() }
+    ])
+  )
+}
+
+function createTray() {
+  // 16px-class bright icon, visible on dark and light taskbars (Windows scales it for the tray)
+  // bright lime badge icon (multi-size .ico): clearly visible on dark AND light tray backgrounds
+  let img = nativeImage.createFromPath(trayIconPath)
+  if (img.isEmpty()) img = nativeImage.createFromPath(appIconPath).resize({ width: 32, height: 32 })
+  tray = new Tray(img)
+  tray.setToolTip('LittleCat')
+  tray.on('double-click', toggleVisible)
+  rebuildTrayMenu()
+}
+
+// ───────────────────────── boot ─────────────────────────
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => openSettings())
+
+  app.whenReady().then(() => {
+    app.setAppUserModelId('com.marwin.littlecat')
+    lockDownNetwork()
+    createPet()
+    createTray()
+    applyAutoLaunch()
+    startPoll()
+
+    const send = (ch: string, payload: unknown) => {
+      if (pet && !pet.isDestroyed() && pet.isVisible()) pet.webContents.send(ch, payload)
+    }
+    startInput({
+      key: (down, code) => send('key', { t: down ? 1 : 0, c: code }),
+      mouse: (m) => {
+        if (m.t === 'up' && m.b === 1) stopDrag() // a window drag ends on the global mouse-up
+        send('mouse', m)
+      }
+    })
+
+    ipcMain.handle('settings:get', () => store.store)
+    ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => applyPatch(patch))
+    ipcMain.on('pet:ignore', (_e, ignore: boolean) => {
+      if (pet && !pet.isDestroyed()) pet.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined)
+    })
+    ipcMain.on('pet:dragStart', startDrag)
+    ipcMain.on('pet:sleeping', (_e, sleeping: boolean) => {
+      pollMs = sleeping ? 60 : 16 // fewer wake-ups while the cat sleeps
+      if (pet?.isVisible()) startPoll()
+    })
+    ipcMain.handle('sound:import', async (_e, kind: 'folder' | 'zip') => {
+      try {
+        const parent = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined
+        const opts = kind === 'folder'
+          ? { properties: ['openDirectory' as const], title: t(store.get('lang'), 'dlg_folder') }
+          : { properties: ['openFile' as const], title: t(store.get('lang'), 'dlg_zip'), filters: [{ name: 'Sound pack', extensions: ['zip'] }] }
+        const r = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts)
+        if (r.canceled || !r.filePaths[0]) return { ok: false }
+        const info = kind === 'folder' ? importFolder(r.filePaths[0]) : importZip(r.filePaths[0])
+        applyPatch({ soundPacks: [...store.get('soundPacks'), info], soundProfile: 'pack:' + info.id })
+        return { ok: true, id: info.id }
+      } catch (err) {
+        return { ok: false, error: (err as Error).message }
+      }
+    })
+    ipcMain.handle('sound:delete', (_e, id: string) => {
+      deletePack(id)
+      const left = store.get('soundPacks').filter((p) => p.id !== id)
+      applyPatch({ soundPacks: left, ...(store.get('soundProfile') === 'pack:' + id ? { soundProfile: 'cream' } : {}) })
+    })
+    ipcMain.handle('sound:get', (_e, id: string) => readPack(id))
+    ipcMain.handle('app:version', () => app.getVersion())
+    ipcMain.on('app:openGithub', () => { void shell.openExternal('https://github.com/TheMarwin/LittleCat') })
+    ipcMain.on('app:openSettings', openSettings)
+    ipcMain.on('app:resetPosition', resetPosition)
+    ipcMain.on('app:quit', () => app.quit())
+  })
+
+  app.on('window-all-closed', () => { /* keep living in the tray */ })
+  app.on('before-quit', () => {
+    stopDrag()
+    stopInput()
+    stopPoll()
+  })
+}
