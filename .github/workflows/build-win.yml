@@ -1,40 +1,70 @@
-name: build-windows-exe
+name: release-windows
+
+# Tag a release with `git tag v1.0.2 && git push origin v1.0.2`.
+# The tag is the version: package.json, the installer names, the app's own version
+# and the GitHub Release title all come from it. The description comes from CHANGELOG.md.
 on:
-  workflow_dispatch: {}
   push:
     tags: ['v*']
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (e.g. 1.0.2). Leave empty to use package.json as is. No release is created.'
+        required: false
+
 permissions:
   contents: write
+
 jobs:
-  win:
+  build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # full history + tags for the changelog
+
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Work out the version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          elif [[ -n "${{ inputs.version }}" ]]; then
+            echo "VERSION=${{ inputs.version }}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          fi
+
+      - name: Sync package.json to that version
+        shell: bash
+        run: node scripts/sync-version.mjs "$VERSION"
+
       - run: npm install
       - run: npx tsc --noEmit
-      # keep the tag's version (don't bump it in CI)
+
+      # build:keep = no automatic patch bump (the version is already the one we want)
       - run: npm run build:keep
+
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: node scripts/release-notes.mjs "$VERSION" > release-notes.md
+
       - uses: actions/upload-artifact@v4
-        with: { name: LittleCat-exe, path: release/*.exe }
-      - name: Attach to GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: LittleCat-${{ env.VERSION }}
+          path: release/*.exe
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
+          name: LittleCat v${{ env.VERSION }}
+          tag_name: ${{ github.ref_name }}
+          body_path: release-notes.md
           files: release/*.exe
-          body: |
-            A 2D black cat that sits behind a keyboard on your desktop. It types along with you, pushes its mouse when you move yours, follows your cursor with its eyes, and behaves like a real cat[cite: 2].
-
-            **Windows only · Electron + TypeScript · MIT license · no network access**[cite: 2]
-
-            ### Downloads (Windows x64)
-            - **LittleCat-Setup-1.0.1.exe** — Installer version
-            - **LittleCat-Portable-1.0.1.exe** — Portable version (no installation required)
-
-            ### Key Highlights
-            - **Two behaviours:** *Monitoring* (types and clicks with your real keyboard and mouse) and *Real cat* (follows cursor, plays with yarn ball/licks/scratches, sleeps lying down, wakes on 3 quick clicks, purrs when petted)[cite: 2].
-            - **Looks & Sound:** 6 coat presets + custom coats, size/opacity, chubbiness, 4 keyboard styles, 3 mouse styles, green-screen mode, 12 built-in synthesised keyboard sounds + Mechvibes (v1/v2) pack importer[cite: 2].
-            - **10 languages, Tray-only & Privacy first:** 10 languages, tray-only with lock mode and optional start with Windows, zero keystroke logging, blocks non-local network requests, plus *Privacy mode*[cite: 2].
-          generate_release_notes: true
+          fail_on_unmatched_files: true
+          make_latest: true

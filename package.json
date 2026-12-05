@@ -1,7 +1,7 @@
 {
   "name": "littlecat-desktop-pet",
   "productName": "LittleCat",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "A cute 2D desktop cat that types and clicks along with you (Windows).",
   "main": "./out/main/index.js",
   "author": "MarwinVPN",
@@ -12,9 +12,9 @@
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "build:code": "electron-vite build",
-    "build": "electron-vite build && node scripts/bump-version.mjs && electron-builder --win --x64",
+    "build": "node scripts/bump-version.mjs && node scripts/changelog.mjs && electron-vite build && electron-builder --win --x64",
     "web-demo": "vite --config vite.web.config.ts",
-    "build:keep": "electron-vite build && electron-builder --win --x64 --publish never"
+    "build:keep": "node scripts/changelog.mjs && electron-vite build && electron-builder --win --x64"
   },
   "dependencies": {
     "adm-zip": "^0.5.16",
