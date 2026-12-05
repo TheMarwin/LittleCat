@@ -179,6 +179,11 @@ function toggleVisible() {
   pet.isVisible() ? pet.hide() : pet.showInactive()
 }
 
+let ignoreNow = true
+function applyIgnore() {
+  if (pet && !pet.isDestroyed()) pet.setIgnoreMouseEvents(ignoreNow, ignoreNow ? { forward: true } : undefined)
+}
+
 function resetPosition() {
   if (!pet) return
   const b = defaultBounds()
@@ -192,8 +197,9 @@ setInterval(() => {
   if (pet && !pet.isDestroyed() && pet.isVisible()) {
     pet.setAlwaysOnTop(true, 'screen-saver')
     pet.moveTop()
+    applyIgnore() // re-asserting the z-order can reset the click-through flags on Windows
   }
-}, 2500)
+}, 5000)
 
 // ──────────────── cursor polling (eye tracking) ────────────────
 // Electron gives us the cursor position in DIP for the whole virtual desktop, so multi-monitor and
@@ -324,7 +330,8 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('settings:get', () => store.store)
     ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => applyPatch(patch))
     ipcMain.on('pet:ignore', (_e, ignore: boolean) => {
-      if (pet && !pet.isDestroyed()) pet.setIgnoreMouseEvents(ignore, ignore ? { forward: true } : undefined)
+      ignoreNow = ignore
+      applyIgnore()
     })
     ipcMain.on('pet:dragStart', startDrag)
     ipcMain.on('pet:sleeping', (_e, sleeping: boolean) => {

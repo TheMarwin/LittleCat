@@ -74,13 +74,28 @@ function hitKind(t: EventTarget | null): 'lock' | 'head' | 'body' | null {
   return h ? (h.getAttribute('data-hit') as 'head' | 'body') : null
 }
 
+function applyHover(t: EventTarget | null) {
+  const k = hitKind(t)
+  document.body.classList.toggle('hovering', k !== null)
+  setIgnore(k === null)
+}
 window.addEventListener('mousemove', (e) => {
   if (e.buttons === 0) { dragging = false; patHeld = false }
   if (dragging || patHeld) return
-  const k = hitKind(e.target)
-  document.body.classList.toggle('hovering', k !== null)
-  setIgnore(k === null)
+  applyHover(e.target)
 })
+// Hit-testing does NOT rely on Chromium's "forwarded" mouse-move events while the window is
+// click-through: on Windows those silently stop arriving after a while (the window then ignores
+// every click until restart). Main already polls the cursor, so test what is under it ourselves.
+api.onCursor((c) => {
+  if (dragging || patHeld) return
+  const inside = c.x >= 0 && c.y >= 0 && c.x < window.innerWidth && c.y < window.innerHeight
+  applyHover(inside ? document.elementFromPoint(c.x, c.y) : null)
+})
+// Safety nets: never get stuck "dragging"/"petting", and re-send the current state regularly so
+// main and renderer can't drift apart.
+setInterval(() => { api.setIgnoreMouse(ignoring) }, 1000)
+window.addEventListener('blur', () => { dragging = false; patHeld = false })
 document.addEventListener('mouseleave', () => {
   if (dragging || patHeld) return
   document.body.classList.remove('hovering')

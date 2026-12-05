@@ -6,6 +6,8 @@ A 2D black cat that sits behind a keyboard on your desktop. It types along with 
 
 **Windows only · Electron + TypeScript · MIT license · no network access**
 
+<p align="center"><img src="docs/images/hero.png" alt="LittleCat typing" width="420"></p>
+
 ## Features
 
 - **Two behaviours** (Settings → Behaviour)
@@ -16,6 +18,12 @@ A 2D black cat that sits behind a keyboard on your desktop. It types along with 
 - **10 languages**: English (default), فارسی, Español, Русский, 中文, العربية, Français, Deutsch, Português, Türkçe.
 - **Tray-only app**: no taskbar button, optional start with Windows, remembers its position, lock mode (clicks pass through the cat).
 - **Privacy first**: keystrokes are never stored, logged or sent anywhere; only the current key code lives in memory for the animation. The app blocks all non-local network requests. *Privacy mode* hides letters and taps random keys, so it is safe while typing passwords.
+
+## Screenshots
+
+![Behaviours](docs/images/behaviors.png)
+![Coats](docs/images/coats.png)
+![Keyboards and mice](docs/images/styles.png)
 
 ## Build the exe
 
