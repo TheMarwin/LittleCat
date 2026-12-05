@@ -24,4 +24,17 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release/*.exe
+          body: |
+            A 2D black cat that sits behind a keyboard on your desktop. It types along with you, pushes its mouse when you move yours, follows your cursor with its eyes, and behaves like a real cat[cite: 2].
+
+            **Windows only · Electron + TypeScript · MIT license · no network access**[cite: 2]
+
+            ### Downloads (Windows x64)
+            - **LittleCat-Setup-1.0.1.exe** — Installer version
+            - **LittleCat-Portable-1.0.1.exe** — Portable version (no installation required)
+
+            ### Key Highlights
+            - **Two behaviours:** *Monitoring* (types and clicks with your real keyboard and mouse) and *Real cat* (follows cursor, plays with yarn ball/licks/scratches, sleeps lying down, wakes on 3 quick clicks, purrs when petted)[cite: 2].
+            - **Looks & Sound:** 6 coat presets + custom coats, size/opacity, chubbiness, 4 keyboard styles, 3 mouse styles, green-screen mode, 12 built-in synthesised keyboard sounds + Mechvibes (v1/v2) pack importer[cite: 2].
+            - **10 languages, Tray-only & Privacy first:** 10 languages, tray-only with lock mode and optional start with Windows, zero keystroke logging, blocks non-local network requests, plus *Privacy mode*[cite: 2].
           generate_release_notes: true
