@@ -46,6 +46,9 @@ export interface Settings {
   kbStyle: KbStyle
   mouseStyle: MouseStyle
   packRandom: boolean         // imported packs: one random key sound per press
+  catSleepMouseMin: number    // real-cat mode: sleep after the mouse hasn't moved for N minutes (0 = never)
+  catSleepPlayMin: number     // real-cat mode: sleep after N minutes without playing with it (0 = never)
+  catKeySound: boolean        // real-cat mode: keep playing keyboard click sounds
   lang: Lang
   autoLaunch: boolean
   position: { x: number; y: number } | null
@@ -98,6 +101,9 @@ export const DEFAULT_SETTINGS: Settings = {
   kbStyle: 'compact',
   mouseStyle: 'modern',
   packRandom: true,
+  catSleepMouseMin: 5,
+  catSleepPlayMin: 10,
+  catKeySound: true,
   lang: 'en',
   autoLaunch: false,
   position: null
@@ -140,6 +146,7 @@ export interface PetApi {
   getSoundPack(id: string): Promise<SoundPackData | null>
   getVersion(): Promise<string>
   openGithub(): void
+  healClicks(): void
   quit(): void
 }
 

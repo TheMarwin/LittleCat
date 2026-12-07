@@ -20,6 +20,7 @@ const api: PetApi = {
   getSoundPack: (id) => ipcRenderer.invoke('sound:get', id),
   getVersion: () => ipcRenderer.invoke('app:version'),
   openGithub: () => ipcRenderer.send('app:openGithub'),
+  healClicks: () => ipcRenderer.send('pet:heal'),
   quit: () => ipcRenderer.send('app:quit')
 }
 

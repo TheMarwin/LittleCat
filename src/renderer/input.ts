@@ -17,7 +17,7 @@ export interface InputHandlers {
 export class InputTracker {
   lastActivity = performance.now()
   lastKeyAt = 0
-  lastMoveAt = 0
+  lastMoveAt = performance.now()
   hasCursor = false
   cursor = { x: 0, y: 0 }        // DIP relative to the pet window
   vel = { x: 0, y: 0 }           // DIP / second, smoothed

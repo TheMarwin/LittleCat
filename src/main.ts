@@ -8,7 +8,7 @@ import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, screen, s
 import { join } from 'node:path'
 import Store from 'electron-store'
 import { BASE_H, BASE_W, DEFAULT_SETTINGS, type Settings } from './shared/types'
-import { startInput, stopInput } from './inputHook'
+import { restartInput, startInput, stopInput } from './inputHook'
 import { isLang, t } from './shared/i18n'
 import { deletePack, importFolder, importZip, readPack } from './soundPacks'
 import trayIconPath from '../resources/tray.ico?asset'
@@ -99,6 +99,9 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
   if (out.fat !== undefined) out.fat = clamp(Number(out.fat) || 0, 0, 1)
   if (out.faceFat !== undefined) out.faceFat = clamp(Number(out.faceFat) || 0, 0, 1)
   if (out.lang !== undefined && !isLang(out.lang)) delete out.lang
+  for (const k of ['catSleepMouseMin', 'catSleepPlayMin'] as const) {
+    if (out[k] !== undefined) out[k] = Math.min(180, Math.max(0, Math.round(Number(out[k]) || 0)))
+  }
   if (out.behavior !== undefined && out.behavior !== 'monitor' && out.behavior !== 'cat') delete out.behavior
   if (out.volume !== undefined) out.volume = clamp(Number(out.volume) || 0, 0, 1)
   return out
@@ -182,6 +185,23 @@ function toggleVisible() {
 let ignoreNow = true
 function applyIgnore() {
   if (pet && !pet.isDestroyed()) pet.setIgnoreMouseEvents(ignoreNow, ignoreNow ? { forward: true } : undefined)
+}
+
+// Self-heal: the renderer saw a real click on the cat that never reached the window, i.e. Windows
+// left the window click-through. Re-create the window's input state. A second call within 3 s means
+// the light fix didn't help, so hide/show the window as well.
+let lastHeal = 0
+function healClicks() {
+  if (!pet || pet.isDestroyed()) return
+  const now = Date.now()
+  ignoreNow = false
+  pet.setIgnoreMouseEvents(true, { forward: true })
+  pet.setIgnoreMouseEvents(false)
+  pet.setAlwaysOnTop(false)
+  pet.setAlwaysOnTop(true, 'screen-saver')
+  pet.moveTop()
+  if (now - lastHeal < 3000) { pet.hide(); pet.showInactive(); pet.setIgnoreMouseEvents(false) }
+  lastHeal = now
 }
 
 function resetPosition() {
@@ -327,6 +347,9 @@ if (!app.requestSingleInstanceLock()) {
       }
     })
 
+    // Refresh the native hooks every 30 s: if Windows dropped them, keys start arriving again.
+    setInterval(() => { if (pet && !pet.isDestroyed()) restartInput() }, 30000)
+
     ipcMain.handle('settings:get', () => store.store)
     ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => applyPatch(patch))
     ipcMain.on('pet:ignore', (_e, ignore: boolean) => {
@@ -334,6 +357,7 @@ if (!app.requestSingleInstanceLock()) {
       applyIgnore()
     })
     ipcMain.on('pet:dragStart', startDrag)
+    ipcMain.on('pet:heal', healClicks)
     ipcMain.on('pet:sleeping', (_e, sleeping: boolean) => {
       pollMs = sleeping ? 60 : 16 // fewer wake-ups while the cat sleeps
       if (pet?.isVisible()) startPoll()

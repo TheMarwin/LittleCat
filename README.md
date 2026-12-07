@@ -1,23 +1,12 @@
-# 🐈 LittleCat — a desktop pet cat for Windows
+# 🐈 LittleCat — a desktop cat for Windows
 
-[English](README.md) · [فارسی](README.fa.md)
+[English] · [فارسی](README.fa.md)
 
-A 2D black cat that sits behind a keyboard on your desktop. It types along with you, pushes its mouse when you move yours, follows your cursor with its eyes, and — if you want — behaves like a real cat.
+> New: 10 languages (English by default), "Real cat" mode (sleeps lying down, yarn ball, licking, scratching, playing with your cursor, purring), 12 built-in sounds, and single-voice playback of Mechvibes packs with a random sound for each key.
 
-**Windows only · Electron + TypeScript · MIT license · no network access**
+A 2D black cat that sits on your desktop. When you type, it taps on its keyboard; when you move the mouse, it moves its own mouse; and it always looks at your cursor.
 
-<p align="center"><img src="docs/images/hero.png" alt="LittleCat typing" width="420"></p>
-
-## Features
-
-- **Two behaviours** (Settings → Behaviour)
-  - *Monitoring*: the cat types and clicks along with your real keyboard and mouse.
-  - *Real cat*: follows the cursor with its eyes, plays with the cursor when it comes close, gets bored (yarn ball, licking itself, scratching the screen) and falls asleep **lying down**. A sleeping cat only wakes after 3 quick clicks on it; petting its head makes it purr.
-- **Looks**: 6 coat presets + custom coats, size/opacity, body and face chubbiness, 4 keyboard styles (compact, gaming RGB, retro IBM, round keys), 3 mouse styles, green-screen mode.
-- **Sound**: 12 built-in synthesised keyboard sounds (creamy thock, blue/brown/red switches, Topre, laptop, buckling spring, typewriter, wood, marble, bubble pop, 8-bit) and a **Mechvibes importer** (v1 and v2 packs, zip or folder). Each key press plays a single short sound, randomly chosen per key.
-- **10 languages**: English (default), فارسی, Español, Русский, 中文, العربية, Français, Deutsch, Português, Türkçe.
-- **Tray-only app**: no taskbar button, optional start with Windows, remembers its position, lock mode (clicks pass through the cat).
-- **Privacy first**: keystrokes are never stored, logged or sent anywhere; only the current key code lives in memory for the animation. The app blocks all non-local network requests. *Privacy mode* hides letters and taps random keys, so it is safe while typing passwords.
+**Windows only · Electron + TypeScript · MIT license**
 
 ## Screenshots
 
@@ -25,29 +14,84 @@ A 2D black cat that sits behind a keyboard on your desktop. It types along with 
 ![Coats](docs/images/coats.png)
 ![Keyboards and mice](docs/images/styles.png)
 
-## Build the exe
+## Build the exe (only once)
 
 ```bash
 npm install
-npm run build        # bumps the patch version, then builds the installer + portable exe into release/
-npm run build:keep   # same, without bumping the version
+npm run build
 ```
 
-Development: `npm run dev`. Prebuilt executables are attached to each [release](https://github.com/TheMarwin/LittleCat/releases) when a `v*` tag is pushed (see `.github/workflows/build-win.yml`).
+Output goes to the `release/` folder:
+
+- `LittleCat-Setup-<version>.exe` ← installer (recommended; auto-start with Windows works best with it)
+- `LittleCat-Portable-<version>.exe` ← portable version, no installation
+
+`npm run build` uses the version in `package.json`. If that version has already been released (a `v<version>` git tag exists), it raises the patch number automatically (1.0.2 → 1.0.3). It also adds the git commits since the last release to `CHANGELOG.md`. To build without any version change, use `npm run build:keep`.
+
+The app lives only in the tray (the hidden icons next to the clock) and has no taskbar button.
+
+After installing, you no longer need to build or run `npm`; launch it from the Start menu or a desktop shortcut.
+(No Windows? Run the ready-made `.github/workflows/build-win.yml` workflow on GitHub.)
+
+## Start with Windows and remember the position
+
+Turn on **Settings → System → Start with Windows**. The cat appears again where you last left it after every Windows start. The position is saved when you release the mouse button; if that monitor no longer exists, the cat returns to a corner of the screen.
+This option works only in the installed/portable version, not in `npm run dev`.
+
+## Development
+
+```bash
+npm install
+npm run dev
+```
 
 ## Usage
 
-- Right-click the tray icon: show/hide, settings, lock, privacy mode, quit.
-- Drag the cat's body to move it; click or drag over the head to pet it; double-click the body for settings.
-- Sound packs: download a pack from [mechvibes.com/sound-packs](https://mechvibes.com/sound-packs) and import it with *Settings → Sound → zip… / folder…*. Each pack keeps its own license (often CC BY) — credit the author.
+- **Right-click the tray icon**: show/hide, settings, lock, privacy mode, quit. Double-click the tray icon to show/hide.
+- **Drag the cat's body** to move it. **Click/drag over the head** to pet it (hearts + purring). **Double-click the body** to open settings.
+- **Lock mode**: clicks pass through the cat and only the small lock button (bottom-right corner of the window) stays active.
+- **Monitoring mode**: after 20 seconds of inactivity the cat gets confused; after 60 seconds it lies down and sleeps; any input wakes it up.
+- **Real-cat mode** (Settings → Behaviour): it follows the cursor with its eyes and plays with it when the cursor comes close. When it gets bored, it plays with a yarn ball, licks itself or scratches the screen, then lies down and sleeps. A sleeping cat wakes up only after 3 quick clicks on it; petting it makes it purr.
+  - **When does it fall asleep?** You choose: after the mouse hasn't moved for *X* minutes, and/or after you haven't played with it for *Y* minutes (the cursor coming close counts as playing). Set a value to 0 to turn that rule off; with both at 0 the cat never falls asleep on its own. Defaults: 5 and 10 minutes.
+  - **Keyboard sound**: a switch decides whether the click sounds keep playing in this mode.
+- **Language**: Settings → System → Language (English, فارسی, Español, Русский, 中文, العربية, Français, Deutsch, Português, Türkçe).
+- Settings: ready-made coats + custom coats (save/delete), size, opacity, green screen, sound, floating letters, privacy mode.
 
-## Adding a language
+## Keyboard sounds
 
-Edit `src/shared/i18n.ts`: add the language to `LANGS` and a dictionary with every key (TypeScript checks that none is missing).
+- 12 built-in sounds (creamy thock, blue/brown/red switches, Topre, laptop, buckling spring, typewriter, wood, marble, bubble pop, 8-bit blip) under **Settings → Sound → Sound**.
+- **Mechvibes packs**: download a pack from [mechvibes.com/sound-packs](https://mechvibes.com/sound-packs) (for example wallhack-k-001, wooting-60he-v2-lekker-tikken, aula-f75-max-leobog-reaper-switch-2, …), then click **zip…** or **folder…** in Settings. Each key press plays a single short sound (at most about 1.2 seconds). With **Random sound for each key press** turned on, the sound is picked at random per press. Both Mechvibes formats are supported (v1, and v2 with `definitions`/`timing`). Packs are copied into the app's data folder and work offline afterwards.
+- Each pack has its own license (for example CC BY 4.0). Please credit the pack's author.
 
-## Antivirus note
+## Keyboard, mouse and chubbiness
 
-Any app that listens to the keyboard globally can trigger antivirus warnings. The source is open and the app has no network access.
+- Keyboards: compact white, gaming (RGB), retro (beige IBM), round keys (typewriter). Mice: modern, gaming, retro (wired).
+- A custom coat's keyboard and mouse colours replace the model's colours.
+- Chubbiness: four presets plus sliders.
+- The body and face (cheeks) chubbiness are two separate sliders.
+
+## Privacy
+
+- Key presses are **never** saved to disk, logged or sent over the network. Only the current key code is kept in memory for the animation, then discarded.
+- The app makes no network requests at all (every non-local request is blocked in the main process).
+- **Privacy mode**: no letters are shown and the keys don't light up; the cat taps random keys. It's safe for typing passwords.
+
+## Code structure
+
+| File | Purpose |
+|---|---|
+| `src/main.ts` | transparent window, tray, settings, position, auto-launch, network lockdown |
+| `src/inputHook.ts` | global keyboard/mouse hook with uiohook-napi |
+| `src/preload.ts` | secure IPC bridge |
+| `src/renderer/cat.ts` | the cat (SVG) and all of its animations |
+| `src/renderer/keyboard.ts` | the keyboard and key lighting |
+| `src/renderer/input.ts`, `privacy.ts`, `audio.ts`, `particles.ts` | input, privacy, sound, letters/hearts/Zzz |
+| `src/renderer/settings.ts` | the settings window |
+| `src/shared/i18n.ts` | all UI translations |
+
+If clicks on the cat ever stop working, the app notices (a click lands on the cat but never reaches the window), repairs the window's input state and still handles that click. The global keyboard/mouse hook is also refreshed every 30 seconds.
+
+If your antivirus warns: any app that listens to the keyboard globally (like this one) may trigger a warning. The code is fully open and makes no network requests.
 
 ## License
 

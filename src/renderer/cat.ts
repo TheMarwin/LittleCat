@@ -242,6 +242,9 @@ export class Cat {
   private lieK = 0
   private lieJolt = 0
   private lastInteract = performance.now()
+  private lastWakeAt = performance.now()
+  private sleepMouseMs = 300000
+  private sleepPlayMs = 600000
   private wakeClicks: number[] = []
   private wakeReq = false
   private act: Act | null = null
@@ -330,8 +333,10 @@ export class Cat {
   }
 
   setScale(s: number) { this.scale = s }
-  setOptions(o: { followMouse: boolean; purrOn: boolean; behavior: Behavior }) {
-    if (o.behavior !== this.mode) { this.mode = o.behavior; this.lastInteract = performance.now(); this.endAct() }
+  setOptions(o: { followMouse: boolean; purrOn: boolean; behavior: Behavior; sleepMouseMin: number; sleepPlayMin: number }) {
+    if (o.behavior !== this.mode) { this.mode = o.behavior; this.lastInteract = this.lastWakeAt = performance.now(); this.endAct() }
+    this.sleepMouseMs = o.sleepMouseMin * 60000
+    this.sleepPlayMs = o.sleepPlayMin * 60000
     this.followMouse = o.followMouse
     this.purrOn = o.purrOn
     if (!o.purrOn && this.purring) { this.purring = false; this.hooks.purr(false) }
@@ -443,7 +448,12 @@ export class Cat {
     let next: CatState
     if (this.mode === 'cat') {
       if (prev === 'sleep') next = this.wakeReq ? 'awake' : 'sleep'
-      else next = now - this.lastInteract > 90000 ? 'sleep' : 'awake'
+      else {
+        // user-configurable: the mouse hasn't moved for X min, or nobody played with the cat for Y min (0 = off)
+        const byMouse = this.sleepMouseMs > 0 && now - Math.max(input.lastMoveAt, this.lastWakeAt) > this.sleepMouseMs
+        const byPlay = this.sleepPlayMs > 0 && now - this.lastInteract > this.sleepPlayMs
+        next = byMouse || byPlay ? 'sleep' : 'awake'
+      }
       if (this.wakeReq) { this.wakeReq = false; this.lastInteract = now }
     } else {
       const idle = input.idleMs(now)
@@ -451,7 +461,7 @@ export class Cat {
     }
     if (next !== prev) {
       this.state = next
-      if (prev === 'sleep') { this.wakeT = 0.3; this.particles.clear() }
+      if (prev === 'sleep') { this.wakeT = 0.3; this.particles.clear(); this.lastWakeAt = now }
       if (next === 'sleep') this.endAct()
       this.kb.setDim(next === 'sleep')
       this.hooks.state(next)

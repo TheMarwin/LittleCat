@@ -18,6 +18,7 @@ let draft: Coat = { ...PRESETS.black, name: '' }
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const set = (p: Partial<Settings>) => void api.setSettings(p)
 const T = (k: Key, vars?: Record<string, string | number>) => tr(s.lang, k, vars)
+const mins = (n: number) => (n === 0 ? T('val_off') : T('unit_min', { n }))
 
 const toggle = (id: string, label: string, on: boolean, hint = '') =>
   `<div class="row"><label for="${id}">${label}${hint ? `<div class="hint">${hint}</div>` : ''}</label><input type="checkbox" id="${id}" ${on ? 'checked' : ''}></div>`
@@ -50,7 +51,11 @@ function render() {
     <div class="hint" style="margin-bottom:6px">${T('beh_mode')}</div>
     <div class="chips" style="margin-bottom:8px">${BEHAVIORS.map(([k, l]) => `<button class="chip ${s.behavior === k ? 'on' : ''}" data-beh="${k}">${T(l)}</button>`).join('')}</div>
     <div class="hint" style="margin-bottom:8px">${T('beh_hint')}</div>
-    ${s.behavior === 'monitor' ? toggle('follow', T('follow'), s.followMouse) : ''}
+    ${s.behavior === 'monitor' ? toggle('follow', T('follow'), s.followMouse) : `
+      ${slider('sleepMouse', T('beh_sleep_mouse'), s.catSleepMouseMin, 0, 60, 1, mins(s.catSleepMouseMin))}
+      ${slider('sleepPlay', T('beh_sleep_play'), s.catSleepPlayMin, 0, 60, 1, mins(s.catSleepPlayMin))}
+      <div class="hint" style="margin-bottom:8px">${T('beh_sleep_hint')}</div>
+      ${toggle('catSound', T('beh_catsound'), s.catKeySound)}`}
     ${toggle('locked', T('locked'), s.locked, T('locked_hint'))}
     <div class="row"><label>${T('position')} <div class="hint">${T('position_hint')}</div></label><button class="btn ghost" id="reset">${T('reset_pos')}</button></div>
   </section>
@@ -127,15 +132,18 @@ function bind() {
   chk('purr', 'purrOn'); app.querySelector('#packRandom')?.addEventListener('change', (e) => set({ packRandom: (e.target as HTMLInputElement).checked })); chk('letters', 'lettersOn'); chk('privacy', 'privacy'); chk('auto', 'autoLaunch')
 
   // sliders update live without re-rendering (so dragging isn't interrupted)
-  const live = (id: string, key: keyof Settings, extra?: (v: number) => Partial<Settings>) => {
-    const el = q<HTMLInputElement>('#' + id)
+  const live = (id: string, key: keyof Settings, extra?: (v: number) => Partial<Settings>, fmt?: (v: number) => string) => {
+    const el = app.querySelector<HTMLInputElement>('#' + id)
+    if (!el) return // e.g. the real-cat sliders exist only in that mode
     el.addEventListener('input', () => {
       const v = Number(el.value)
-      q('#' + id + 'V').textContent = Math.round(v * 100) + '%'
+      q('#' + id + 'V').textContent = fmt ? fmt(v) : Math.round(v * 100) + '%'
       set({ [key]: v, ...(extra?.(v) ?? {}) } as Partial<Settings>)
     })
   }
   live('scale', 'scale', () => ({ sizePreset: 'custom' })); live('opacity', 'opacity'); live('volume', 'volume'); live('fat', 'fat'); live('faceFat', 'faceFat')
+  live('sleepMouse', 'catSleepMouseMin', undefined, mins); live('sleepPlay', 'catSleepPlayMin', undefined, mins)
+  app.querySelector('#catSound')?.addEventListener('change', (e) => set({ catKeySound: (e.target as HTMLInputElement).checked }))
   app.querySelectorAll<HTMLElement>('[data-fat]').forEach((b) => b.addEventListener('click', () => set({ fat: Number(b.dataset.fat) })))
   app.querySelectorAll<HTMLElement>('[data-kb]').forEach((b) => b.addEventListener('click', () => set({ kbStyle: b.dataset.kb as KbStyle })))
   app.querySelectorAll<HTMLElement>('[data-mouse]').forEach((b) => b.addEventListener('click', () => set({ mouseStyle: b.dataset.mouse as MouseStyle })))

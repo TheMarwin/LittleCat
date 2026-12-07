@@ -4,6 +4,16 @@ All notable changes to LittleCat are listed here. Each `## [x.y.z]` section beco
 
 How it works: `npm run build` (and `build:keep`) adds an automatic section for the current version from the git commits since the last tag, unless you already wrote that section by hand. Put notes for unreleased work under `## [Unreleased]` and they are moved into the next version.
 
+## [1.0.3] - 2026-12-08
+
+### Added
+- Real-cat mode: choose when the cat falls asleep — after the mouse hasn't moved for X minutes and/or after you haven't played with it for Y minutes (0 = off, defaults 5 and 10). Previously it fell asleep after 90 seconds.
+- Real-cat mode: a switch to keep or mute the keyboard click sounds.
+
+### Fixed
+- Clicks on the cat could stop working after a few minutes in Monitoring mode (petting, dragging, double-click for settings did nothing until a restart). The app now detects a click that lands on the cat but never reaches the window, repairs the window's input state and still handles the click. Drag/pet states can no longer stay stuck.
+- The global keyboard/mouse hook is refreshed every 30 seconds, so typing is picked up again if Windows silently drops the hook.
+
 ## [1.0.2] - 2026-12-05
 
 ### Added

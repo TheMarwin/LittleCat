@@ -23,7 +23,7 @@ let visible = true
 const input = new InputTracker(api, {
   keyDown: (k, repeat) => {
     cat.keyDown(k, repeat)
-    if (!repeat && settings?.soundOn) sfx.click(settings.volume, k.code)
+    if (!repeat && settings?.soundOn && (settings.behavior === 'monitor' || settings.catKeySound)) sfx.click(settings.volume, k.code)
   },
   keyUp: (k) => cat.keyUp(k),
   mouseButton: (d) => cat.mouseButton(d),
@@ -41,7 +41,7 @@ function applySettings(s: Settings) {
   cat.setFat(s.fat, s.faceFat)
   sfx.setRandom(s.packRandom)
   void sfx.setProfile(s.soundProfile, api)
-  cat.setOptions({ followMouse: s.followMouse, purrOn: s.purrOn, behavior: s.behavior })
+  cat.setOptions({ followMouse: s.followMouse, purrOn: s.purrOn, behavior: s.behavior, sleepMouseMin: s.catSleepMouseMin, sleepPlayMin: s.catSleepPlayMin })
   privacy.update(s)
   document.body.classList.toggle('green', s.greenScreen)
   document.body.classList.toggle('locked', s.locked)
@@ -121,6 +121,35 @@ window.addEventListener('pointermove', (e) => {
   if (hitKind(e.target) === 'head' && now - lastPat > 80) { lastPat = now; cat.pat(headDir(e)) }
 })
 window.addEventListener('pointerup', () => { patHeld = false; dragging = false })
+window.addEventListener('pointercancel', () => { patHeld = false; dragging = false })
+window.addEventListener('pointerdown', () => { lastPointerDownAt = performance.now() }, true)
+
+// ── self-healing clicks ──
+// If a real click lands on the cat but the window never receives it (Windows left it click-through),
+// we notice through the global hook: re-create the window's input state and handle the click anyway.
+let lastPointerDownAt = -1e9
+let lastHealedBodyClick = 0
+api.onMouse((m) => {
+  if (m.t === 'up') { dragging = false; patHeld = false; return }   // never stay stuck in drag/pat
+  if (m.t !== 'down' || (m.b !== undefined && m.b !== 1) || settings?.locked || !input.hasCursor) return
+  const c = input.cursor
+  const k = hitKind(document.elementFromPoint(c.x, c.y))
+  if (k !== 'head' && k !== 'body') return
+  const t0 = performance.now()
+  setTimeout(() => {
+    if (lastPointerDownAt > t0 - 150) return          // the window got the click: all fine
+    api.healClicks()
+    cat.poke()
+    if (k === 'head') {
+      const r = stage.getBoundingClientRect()
+      cat.pat(c.x - (r.left + r.width / 2))
+    } else {
+      const now = performance.now()
+      if (now - lastHealedBodyClick < 500 && cat.state !== 'sleep') api.openSettings()
+      lastHealedBodyClick = now
+    }
+  }, 90)
+})
 window.addEventListener('dblclick', (e) => { if (hitKind(e.target) === 'body' && cat.state !== 'sleep') api.openSettings() })
 lockBtn.addEventListener('click', () => { void api.setSettings({ locked: !settings.locked }) })
 

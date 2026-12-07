@@ -42,6 +42,7 @@ export function installShim() {
     deleteSoundPack: async () => {},
     getSoundPack: async () => null,
     getVersion: async () => 'dev',
+    healClicks: () => {},
     openGithub: () => { window.open('https://github.com/TheMarwin/LittleCat', '_blank') },
     quit: () => {}
   }
