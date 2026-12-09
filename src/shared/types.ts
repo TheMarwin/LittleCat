@@ -49,6 +49,13 @@ export interface Settings {
   catSleepMouseMin: number    // real-cat mode: sleep after the mouse hasn't moved for N minutes (0 = never)
   catSleepPlayMin: number     // real-cat mode: sleep after N minutes without playing with it (0 = never)
   catKeySound: boolean        // real-cat mode: keep playing keyboard click sounds
+  autoDetect: boolean         // react to what is playing: popcorn for videos, headphones for music
+  detectMusic: boolean
+  detectVideo: boolean
+  catVoice: boolean           // the cat meows / purrs / hisses by itself
+  meowStyle: string           // builtin id (see MEOW_STYLES) or "custom" (your own imported files)
+  meowFreq: number            // 0 = rarely, 1 = normal, 2 = often
+  customMeows: MeowInfo[]     // meow sound files imported by the user
   lang: Lang
   autoLaunch: boolean
   position: { x: number; y: number } | null
@@ -104,6 +111,13 @@ export const DEFAULT_SETTINGS: Settings = {
   catSleepMouseMin: 5,
   catSleepPlayMin: 10,
   catKeySound: true,
+  autoDetect: true,
+  detectMusic: true,
+  detectVideo: true,
+  catVoice: true,
+  meowStyle: 'classic',
+  meowFreq: 1,
+  customMeows: [],
   lang: 'en',
   autoLaunch: false,
   position: null
@@ -126,6 +140,10 @@ export interface KeyMsg { t: 0 | 1; c: number }                 // 1 = down, 0 =
 export interface MouseMsg { t: 'down' | 'up' | 'wheel'; b?: number; d?: number }
 export interface CursorMsg { x: number; y: number }             // DIP, relative to the pet window
 
+export interface MeowInfo { id: string; name: string }
+export type MediaKind = 'none' | 'music' | 'video'
+export const MEOW_STYLES = ['classic', 'kitten', 'deep', 'sleepy', 'mrrp', 'demand'] as const
+
 export interface SoundPackData { config: Record<string, unknown>; files: Record<string, Uint8Array> }
 
 export interface PetApi {
@@ -146,6 +164,11 @@ export interface PetApi {
   getSoundPack(id: string): Promise<SoundPackData | null>
   getVersion(): Promise<string>
   openGithub(): void
+  onMedia(cb: (m: MediaKind) => void): void
+  getMedia(): Promise<MediaKind>
+  importMeows(): Promise<{ ok: boolean; error?: string; count?: number }>
+  clearMeows(): Promise<void>
+  getMeow(id: string): Promise<Uint8Array | null>
   healClicks(): void
   quit(): void
 }

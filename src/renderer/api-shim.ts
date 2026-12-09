@@ -15,8 +15,8 @@ export function installShim() {
   let settings: Settings = { ...DEFAULT_SETTINGS }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { /* ignore */ }
   const ch = 'BroadcastChannel' in window ? new BroadcastChannel('littlecat-demo') : null
-  const L = { settings: [] as ((s: Settings) => void)[], key: [] as ((m: never) => void)[], mouse: [] as ((m: never) => void)[], cursor: [] as ((m: never) => void)[] }
-  const emit = (k: 'key' | 'mouse' | 'cursor', m: unknown) => (L[k] as ((m: unknown) => void)[]).forEach((cb) => cb(m))
+  const L = { settings: [] as ((s: Settings) => void)[], key: [] as ((m: never) => void)[], mouse: [] as ((m: never) => void)[], cursor: [] as ((m: never) => void)[], media: [] as ((m: never) => void)[] }
+  const emit = (k: 'key' | 'mouse' | 'cursor' | 'media', m: unknown) => (L[k] as ((m: unknown) => void)[]).forEach((cb) => cb(m))
   ch?.addEventListener('message', (e) => { settings = e.data; L.settings.forEach((cb) => cb(settings)) })
 
   window.api = {
@@ -43,6 +43,11 @@ export function installShim() {
     getSoundPack: async () => null,
     getVersion: async () => 'dev',
     healClicks: () => {},
+    onMedia: (cb) => { L.media.push(cb as never) },
+    getMedia: async () => 'none',
+    importMeows: async () => ({ ok: false, error: 'Only works in the desktop app' }),
+    clearMeows: async () => {},
+    getMeow: async () => null,
     openGithub: () => { window.open('https://github.com/TheMarwin/LittleCat', '_blank') },
     quit: () => {}
   }
@@ -52,6 +57,7 @@ export function installShim() {
   window.addEventListener('keydown', (e) => { const c = codeForId(idOf(e)); if (c) emit('key', { t: 1, c }) })
   window.addEventListener('keyup', (e) => { const c = codeForId(idOf(e)); if (c) emit('key', { t: 0, c }) })
   window.addEventListener('mousemove', (e) => emit('cursor', { x: e.clientX, y: e.clientY }))
+  ;(window as unknown as { __media: (m: string) => void }).__media = (m) => emit('media', m)
   window.addEventListener('mousedown', (e) => emit('mouse', { t: 'down', b: e.button + 1 }))
   window.addEventListener('mouseup', (e) => emit('mouse', { t: 'up', b: e.button + 1 }))
   window.addEventListener('wheel', (e) => emit('mouse', { t: 'wheel', d: Math.sign(e.deltaY) || 1 }), { passive: true })

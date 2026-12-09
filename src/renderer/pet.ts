@@ -1,7 +1,7 @@
 // Pet window entry: wires settings, input, audio and the cat together, runs the render loop and
 // handles the "click-through except on the cat" behaviour.
 import './style.css'
-import { BASE_W, resolveCoat, type Settings } from '../shared/types'
+import { BASE_W, resolveCoat, type MediaKind, type Settings } from '../shared/types'
 import { installShim } from './api-shim'
 import { Cat } from './cat'
 import { InputTracker } from './input'
@@ -32,17 +32,56 @@ const input = new InputTracker(api, {
 
 const cat = new Cat(stage, input, privacy, {
   purr: (on) => (on ? sfx.startPurr(settings.volume) : sfx.stopPurr()),
-  state: (s) => api.reportSleeping(s === 'sleep')
+  state: (s) => api.reportSleeping(s === 'sleep'),
+  voice: (ev) => {
+    if (!settings?.catVoice) return
+    const v = settings.volume
+    if (ev === 'yowl') cat.meowAnim(sfx.meow(v, 'demand', 1.35))
+    else if (ev === 'hiss') sfx.hiss(v)
+    else if (ev === 'growl') sfx.startGrowl(v)
+    else sfx.stopGrowl()
+  }
 })
+
+// ── auto-detected activity (music → headphones, video → popcorn) ──
+let rawMedia: MediaKind = 'none'
+function pushMedia() {
+  const s = settings
+  const m: MediaKind = !s || !s.autoDetect ? 'none' : rawMedia === 'music' && s.detectMusic ? 'music' : rawMedia === 'video' && s.detectVideo ? 'video' : 'none'
+  cat.setMedia(m)
+}
+api.onMedia((m) => { rawMedia = m; pushMedia() })
+void api.getMedia().then((m) => { rawMedia = m; pushMedia() })
+
+// ── cat voice: meows now and then, sometimes purrs on its own ──
+let nextVoiceAt = performance.now() + 20000
+let lastClickMeow = 0
+function voiceGap() {
+  const [a, b] = [[90, 240], [35, 110], [12, 45]][settings?.meowFreq ?? 1] ?? [35, 110]
+  return (a + Math.random() * (b - a)) * 1000
+}
+function doMeow() {
+  cat.meowAnim(sfx.meow(settings.volume, settings.meowStyle))
+}
+setInterval(() => {
+  const now = performance.now()
+  if (!settings || !visible || now < nextVoiceAt) return
+  nextVoiceAt = now + voiceGap()
+  if (!settings.catVoice || cat.state === 'sleep' || cat.angry || cat.patting) return
+  if (Math.random() < 0.75) doMeow()
+  else if (settings.purrOn) { sfx.startPurr(settings.volume * 0.7); setTimeout(() => { if (!cat.patting) sfx.stopPurr() }, 3500 + Math.random() * 2500) }
+}, 1000)
 
 function applySettings(s: Settings) {
   settings = s
   cat.setLook(resolveCoat(s), s.kbStyle, s.mouseStyle)
   cat.setFat(s.fat, s.faceFat)
   sfx.setRandom(s.packRandom)
+  sfx.setCustomMeows(s.customMeows.map((m) => m.id), (id) => api.getMeow(id))
   void sfx.setProfile(s.soundProfile, api)
   cat.setOptions({ followMouse: s.followMouse, purrOn: s.purrOn, behavior: s.behavior, sleepMouseMin: s.catSleepMouseMin, sleepPlayMin: s.catSleepPlayMin })
   privacy.update(s)
+  pushMedia()
   document.body.classList.toggle('green', s.greenScreen)
   document.body.classList.toggle('locked', s.locked)
   stage.style.opacity = String(s.opacity)
@@ -61,17 +100,19 @@ window.addEventListener('resize', updateScale)
 let ignoring = true
 let dragging = false
 let patHeld = false
+let tailGrab = false
+function releaseTail() { if (tailGrab) { tailGrab = false; cat.grabTail(false) } }
 function setIgnore(v: boolean) {
   if (v === ignoring) return
   ignoring = v
   api.setIgnoreMouse(v)
 }
-function hitKind(t: EventTarget | null): 'lock' | 'head' | 'body' | null {
+function hitKind(t: EventTarget | null): 'lock' | 'head' | 'body' | 'tail' | null {
   if (!(t instanceof Element)) return null
   if (t.closest('#lockBtn')) return 'lock'
   if (settings?.locked) return null
   const h = t.closest('[data-hit]')
-  return h ? (h.getAttribute('data-hit') as 'head' | 'body') : null
+  return h ? (h.getAttribute('data-hit') as 'head' | 'body' | 'tail') : null
 }
 
 function applyHover(t: EventTarget | null) {
@@ -80,24 +121,24 @@ function applyHover(t: EventTarget | null) {
   setIgnore(k === null)
 }
 window.addEventListener('mousemove', (e) => {
-  if (e.buttons === 0) { dragging = false; patHeld = false }
-  if (dragging || patHeld) return
+  if (e.buttons === 0) { dragging = false; patHeld = false; releaseTail() }
+  if (dragging || patHeld || tailGrab) return
   applyHover(e.target)
 })
 // Hit-testing does NOT rely on Chromium's "forwarded" mouse-move events while the window is
 // click-through: on Windows those silently stop arriving after a while (the window then ignores
 // every click until restart). Main already polls the cursor, so test what is under it ourselves.
 api.onCursor((c) => {
-  if (dragging || patHeld) return
+  if (dragging || patHeld || tailGrab) return
   const inside = c.x >= 0 && c.y >= 0 && c.x < window.innerWidth && c.y < window.innerHeight
   applyHover(inside ? document.elementFromPoint(c.x, c.y) : null)
 })
 // Safety nets: never get stuck "dragging"/"petting", and re-send the current state regularly so
 // main and renderer can't drift apart.
 setInterval(() => { api.setIgnoreMouse(ignoring) }, 1000)
-window.addEventListener('blur', () => { dragging = false; patHeld = false })
+window.addEventListener('blur', () => { dragging = false; patHeld = false; releaseTail() })
 document.addEventListener('mouseleave', () => {
-  if (dragging || patHeld) return
+  if (dragging || patHeld || tailGrab) return
   document.body.classList.remove('hovering')
   setIgnore(true)
 })
@@ -112,16 +153,21 @@ window.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return
   const k = hitKind(e.target)
   if (k === 'head' || k === 'body') cat.poke()
-  if (k === 'head') { patHeld = true; lastPat = performance.now(); cat.pat(headDir(e)) }
-  else if (k === 'body') { dragging = true; api.dragStart() }
+  if (k === 'tail') { tailGrab = true; cat.grabTail(true) }
+  else if (k === 'head') { patHeld = true; lastPat = performance.now(); cat.pat(headDir(e)) }
+  else if (k === 'body') {
+    dragging = true; api.dragStart()
+    const n = performance.now()
+    if (settings.catVoice && settings.behavior === 'cat' && cat.state !== 'sleep' && n - lastClickMeow > 5000 && Math.random() < 0.25) { lastClickMeow = n; doMeow() }
+  }
 })
 window.addEventListener('pointermove', (e) => {
   if (!patHeld) return
   const now = performance.now()
   if (hitKind(e.target) === 'head' && now - lastPat > 80) { lastPat = now; cat.pat(headDir(e)) }
 })
-window.addEventListener('pointerup', () => { patHeld = false; dragging = false })
-window.addEventListener('pointercancel', () => { patHeld = false; dragging = false })
+window.addEventListener('pointerup', () => { patHeld = false; dragging = false; releaseTail() })
+window.addEventListener('pointercancel', () => { patHeld = false; dragging = false; releaseTail() })
 window.addEventListener('pointerdown', () => { lastPointerDownAt = performance.now() }, true)
 
 // ── self-healing clicks ──
@@ -130,7 +176,7 @@ window.addEventListener('pointerdown', () => { lastPointerDownAt = performance.n
 let lastPointerDownAt = -1e9
 let lastHealedBodyClick = 0
 api.onMouse((m) => {
-  if (m.t === 'up') { dragging = false; patHeld = false; return }   // never stay stuck in drag/pat
+  if (m.t === 'up') { dragging = false; patHeld = false; releaseTail(); return }   // never stay stuck in drag/pat
   if (m.t !== 'down' || (m.b !== undefined && m.b !== 1) || settings?.locked || !input.hasCursor) return
   const c = input.cursor
   const k = hitKind(document.elementFromPoint(c.x, c.y))

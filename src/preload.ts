@@ -20,6 +20,11 @@ const api: PetApi = {
   getSoundPack: (id) => ipcRenderer.invoke('sound:get', id),
   getVersion: () => ipcRenderer.invoke('app:version'),
   openGithub: () => ipcRenderer.send('app:openGithub'),
+  onMedia: (cb) => { ipcRenderer.on('media', (_e, m) => cb(m)) },
+  getMedia: () => ipcRenderer.invoke('media:get'),
+  importMeows: () => ipcRenderer.invoke('meow:import'),
+  clearMeows: () => ipcRenderer.invoke('meow:clear'),
+  getMeow: (id) => ipcRenderer.invoke('meow:get', id),
   healClicks: () => ipcRenderer.send('pet:heal'),
   quit: () => ipcRenderer.send('app:quit')
 }

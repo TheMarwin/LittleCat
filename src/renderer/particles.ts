@@ -10,12 +10,14 @@ const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
 
 interface P {
   el: SVGGElement
-  kind: 'cap' | 'heart' | 'z'
+  kind: 'cap' | 'heart' | 'z' | 'note' | 'crumb' | 'anger'
   age: number
   life: number
   x: number
   y: number
   drift: number
+  vx?: number
+  vy?: number
 }
 
 export class Particles {
@@ -55,6 +57,30 @@ export class Particles {
     this.add({ el: g, kind: 'z', age: 0, life: 2.6, x, y, drift: 14 })
   }
 
+  /** A little music note drifting up from the headphones. */
+  note(x: number, y: number) {
+    const g = mk('g')
+    g.appendChild(mk('path', { d: 'M-3 8 L-3 -7 L6 -9 L6 5', fill: 'none', stroke: '#8a7cff', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
+    g.appendChild(mk('ellipse', { cx: -5, cy: 8, rx: 3.6, ry: 2.8, fill: '#8a7cff' }))
+    g.appendChild(mk('ellipse', { cx: 4, cy: 5, rx: 3.6, ry: 2.8, fill: '#8a7cff' }))
+    this.add({ el: g, kind: 'note', age: 0, life: 1.8, x, y, drift: (Math.random() - 0.5) * 30 })
+  }
+
+  /** A popcorn piece that pops up and falls back down (parabola). */
+  crumb(x: number, y: number) {
+    const g = mk('g')
+    g.appendChild(mk('circle', { cx: 0, cy: 0, r: 4.6, fill: '#fff6d6', stroke: '#e8c860', 'stroke-width': 1 }))
+    g.appendChild(mk('circle', { cx: 3, cy: -2, r: 3, fill: '#fff6d6', stroke: '#e8c860', 'stroke-width': 1 }))
+    this.add({ el: g, kind: 'crumb', age: 0, life: 0.7, x, y, drift: 0, vx: (Math.random() - 0.5) * 50, vy: -(70 + Math.random() * 40) })
+  }
+
+  /** The red "angry" cross-mark. */
+  anger(x: number, y: number) {
+    const g = mk('g')
+    g.appendChild(mk('path', { d: 'M-8 -3 Q-3 -3 -3 -8 M8 -3 Q3 -3 3 -8 M-8 3 Q-3 3 -3 8 M8 3 Q3 3 3 8', fill: 'none', stroke: '#e5383b', 'stroke-width': 3, 'stroke-linecap': 'round' }))
+    this.add({ el: g, kind: 'anger', age: 0, life: 0.9, x, y, drift: 0 })
+  }
+
   private add(p: P) {
     this.layer.appendChild(p.el)
     this.list.push(p)
@@ -80,7 +106,19 @@ export class Particles {
   private apply(p: P) {
     const k = p.age / p.life
     let rise = 0, op = 1, sc = 1
-    if (p.kind === 'cap') {
+    if (p.kind === 'crumb') {
+      const t = p.age
+      p.el.setAttribute('transform', `translate(${(p.x + (p.vx ?? 0) * t).toFixed(1)} ${(p.y + (p.vy ?? 0) * t + 260 * t * t).toFixed(1)})`)
+      p.el.setAttribute('opacity', Math.max(0, k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3).toFixed(2))
+      return
+    }
+    if (p.kind === 'note') {
+      rise = 52 * k
+      op = k < 0.15 ? k / 0.15 : k > 0.6 ? 1 - (k - 0.6) / 0.4 : 1
+    } else if (p.kind === 'anger') {
+      sc = 0.5 + 0.8 * Math.min(1, k * 4) + Math.sin(k * 30) * 0.08
+      op = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3
+    } else if (p.kind === 'cap') {
       rise = 40 * easeOut(k)
       op = k < 0.35 ? 1 : 1 - (k - 0.35) / 0.65
       sc = Math.min(1, 0.6 + p.age / 0.08 * 0.4)

@@ -4,6 +4,17 @@ All notable changes to LittleCat are listed here. Each `## [x.y.z]` section beco
 
 How it works: `npm run build` (and `build:keep`) adds an automatic section for the current version from the git commits since the last tag, unless you already wrote that section by hand. Put notes for unreleased work under `## [Unreleased]` and they are moved into the next version.
 
+## [1.0.4] - 2026-12-10
+
+### Added
+- **Auto-detect activity** (Settings → Auto-detect activity, on by default, can be switched off): while a video or movie plays (YouTube, Netflix, VLC, …) the cat puts a popcorn bucket beside the keyboard and eats from it; while music plays (Spotify, YouTube Music, SoundCloud, any browser tab, …) it puts on headphones, bobs its head and music notes float up. Music and video can be turned on or off separately, and Settings shows what is detected right now. With the option off you keep only Monitoring and Real-cat modes. Windows 10 (1809) or newer; the cat only learns "music" or "video", never the title.
+- **Cat voice** (Settings → Cat voice, can be switched off): the cat meows now and then, sometimes purrs on its own, and in Real-cat mode may meow when you click it. 6 built-in meow sounds (Classic, Kitten, Deep, Sleepy, Trill, Demanding), a "How often" setting and a Play button.
+- **Import your own meows**: add up to 12 wav / mp3 / ogg files (2 MB each); a random one is played.
+- **Grab the tail**: the cat yowls, hisses, growls, flattens its ears, frowns and shows an anger mark until you let go.
+
+### Notes
+- Meow sounds are synthesized (no recordings are bundled). Import real cat recordings if you prefer them.
+
 ## [1.0.3] - 2026-12-08
 
 ### Added

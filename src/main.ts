@@ -11,6 +11,9 @@ import { BASE_H, BASE_W, DEFAULT_SETTINGS, type Settings } from './shared/types'
 import { restartInput, startInput, stopInput } from './inputHook'
 import { isLang, t } from './shared/i18n'
 import { deletePack, importFolder, importZip, readPack } from './soundPacks'
+import { MediaWatcher } from './mediaWatcher'
+import { clearMeowFiles, importMeowFiles, readMeow } from './meows'
+import { MEOW_STYLES, type MediaKind } from './shared/types'
 import trayIconPath from '../resources/tray.ico?asset'
 import appIconPath from '../resources/icon.png?asset'
 
@@ -19,6 +22,11 @@ const store = new Store<Settings>({ defaults: DEFAULT_SETTINGS })
 let pet: BrowserWindow | null = null
 let settingsWin: BrowserWindow | null = null
 let tray: Tray | null = null
+let media: MediaKind = 'none'
+const mediaWatcher = new MediaWatcher((m) => {
+  media = m
+  for (const w of [pet, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('media', m)
+})
 
 // ───────────────────────── helpers ─────────────────────────
 
@@ -104,6 +112,11 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
   }
   if (out.behavior !== undefined && out.behavior !== 'monitor' && out.behavior !== 'cat') delete out.behavior
   if (out.volume !== undefined) out.volume = clamp(Number(out.volume) || 0, 0, 1)
+  for (const k of ['autoDetect', 'detectMusic', 'detectVideo', 'catVoice'] as const) {
+    if (out[k] !== undefined) out[k] = !!out[k]
+  }
+  if (out.meowStyle !== undefined && out.meowStyle !== 'custom' && !(MEOW_STYLES as readonly string[]).includes(out.meowStyle)) delete out.meowStyle
+  if (out.meowFreq !== undefined) out.meowFreq = clamp(Math.round(Number(out.meowFreq) || 0), 0, 2)
   return out
 }
 
@@ -116,11 +129,17 @@ function applyPatch(raw: Partial<Settings>): Settings {
   const p = sanitize(raw)
   store.set(p)
   if ('scale' in p) resizePet()
+  if ('autoDetect' in p) syncMedia()
   if ('autoLaunch' in p) applyAutoLaunch()
   if ('locked' in p || 'privacy' in p || 'lang' in p) rebuildTrayMenu()
   if ('lang' in p && settingsWin && !settingsWin.isDestroyed()) settingsWin.setTitle(t(store.get('lang'), 'win_title'))
   broadcast()
   return store.store
+}
+
+function syncMedia() {
+  if (store.get('autoDetect')) mediaWatcher.start()
+  else mediaWatcher.stop()
 }
 
 /** Keep the cat's bottom-centre fixed when the size changes. */
@@ -351,7 +370,31 @@ if (!app.requestSingleInstanceLock()) {
     setInterval(() => { if (pet && !pet.isDestroyed()) restartInput() }, 30000)
 
     ipcMain.handle('settings:get', () => store.store)
-    ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => applyPatch(patch))
+    ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => {
+      const { customMeows: _ignored, ...rest } = patch // the list is managed only by the import handlers below
+      return applyPatch(rest)
+    })
+    syncMedia()
+    ipcMain.handle('media:get', () => media)
+    ipcMain.handle('meow:import', async () => {
+      try {
+        const parent = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined
+        const opts = { properties: ['openFile' as const, 'multiSelections' as const], title: t(store.get('lang'), 'dlg_meow'), filters: [{ name: 'Audio', extensions: ['wav', 'mp3', 'ogg'] }] }
+        const r = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts)
+        if (r.canceled || !r.filePaths.length) return { ok: false }
+        const res = importMeowFiles(r.filePaths, store.get('customMeows'))
+        if (!res.added) return { ok: false, error: 'No usable files (wav / mp3 / ogg, up to 2 MB each, max 12).' }
+        applyPatch({ customMeows: res.list, meowStyle: 'custom' })
+        return { ok: true, count: res.added }
+      } catch (err) {
+        return { ok: false, error: (err as Error).message }
+      }
+    })
+    ipcMain.handle('meow:clear', () => {
+      clearMeowFiles()
+      applyPatch({ customMeows: [], ...(store.get('meowStyle') === 'custom' ? { meowStyle: 'classic' } : {}) })
+    })
+    ipcMain.handle('meow:get', (_e, id: string) => readMeow(String(id)))
     ipcMain.on('pet:ignore', (_e, ignore: boolean) => {
       ignoreNow = ignore
       applyIgnore()
@@ -395,5 +438,6 @@ if (!app.requestSingleInstanceLock()) {
     stopDrag()
     stopInput()
     stopPoll()
+    mediaWatcher.stop()
   })
 }

@@ -2,7 +2,7 @@
 
 [English] · [فارسی](README.fa.md)
 
-> New: 10 languages (English by default), "Real cat" mode (sleeps lying down, yarn ball, licking, scratching, playing with your cursor, purring), 12 built-in sounds, and single-voice playback of Mechvibes packs with a random sound for each key.
+> New in 1.0.4: auto-detect activity (popcorn while a video plays, headphones while music plays), cat voice (meows, purrs, angry hiss when you grab its tail) with your own meow files. Earlier: 10 languages (English by default), "Real cat" mode (sleeps lying down, yarn ball, licking, scratching, playing with your cursor, purring), 12 built-in sounds, and single-voice playback of Mechvibes packs with a random sound for each key.
 
 A 2D black cat that sits on your desktop. When you type, it taps on its keyboard; when you move the mouse, it moves its own mouse; and it always looks at your cursor.
 
@@ -13,6 +13,7 @@ A 2D black cat that sits on your desktop. When you type, it taps on its keyboard
 ![Behaviours](docs/images/behaviors.png)
 ![Coats](docs/images/coats.png)
 ![Keyboards and mice](docs/images/styles.png)
+![Headphones, popcorn and an angry cat](docs/images/reactions.png)
 
 ## Build the exe (only once)
 
@@ -54,6 +55,8 @@ npm run dev
 - **Real-cat mode** (Settings → Behaviour): it follows the cursor with its eyes and plays with it when the cursor comes close. When it gets bored, it plays with a yarn ball, licks itself or scratches the screen, then lies down and sleeps. A sleeping cat wakes up only after 3 quick clicks on it; petting it makes it purr.
   - **When does it fall asleep?** You choose: after the mouse hasn't moved for *X* minutes, and/or after you haven't played with it for *Y* minutes (the cursor coming close counts as playing). Set a value to 0 to turn that rule off; with both at 0 the cat never falls asleep on its own. Defaults: 5 and 10 minutes.
   - **Keyboard sound**: a switch decides whether the click sounds keep playing in this mode.
+- **Auto-detect activity** (Settings → Auto-detect activity): when a video plays the cat eats popcorn; when music plays (any app or website) it wears headphones and bobs its head. Music and video can be switched off separately, or turn the whole feature off to keep only Monitoring / Real-cat. Uses Windows' media session list (Windows 10 1809+); only "music" or "video" is read, never titles, and nothing is sent anywhere.
+- **Cat voice** (Settings → Cat voice): it meows now and then, purrs by itself sometimes, and gets angry (yowl, hiss, growl) if you **grab its tail**. Choose the meow sound and how often, or import your own wav/mp3/ogg files (max 12, 2 MB each). Can be switched off.
 - **Language**: Settings → System → Language (English, فارسی, Español, Русский, 中文, العربية, Français, Deutsch, Português, Türkçe).
 - Settings: ready-made coats + custom coats (save/delete), size, opacity, green screen, sound, floating letters, privacy mode.
 
@@ -81,6 +84,7 @@ npm run dev
 | File | Purpose |
 |---|---|
 | `src/main.ts` | transparent window, tray, settings, position, auto-launch, network lockdown |
+| `src/mediaWatcher.ts`, `src/meows.ts` | media detection (PowerShell + Windows media sessions), custom meow files |
 | `src/inputHook.ts` | global keyboard/mouse hook with uiohook-napi |
 | `src/preload.ts` | secure IPC bridge |
 | `src/renderer/cat.ts` | the cat (SVG) and all of its animations |

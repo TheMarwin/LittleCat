@@ -5,7 +5,7 @@
 //  • paws stretch out to each pressed key (left paw = cat's-left keys); body leans into the reach
 //  • when the real mouse moves the cat pushes its mouse around; clicks press it; wheel spins it
 //  • head pats, zone-out after 20 s, sleep after 60 s, stretch on wake
-import { BASE_H, BASE_W, PRESETS, type Coat, type KbStyle, type MouseStyle } from '../shared/types'
+import { BASE_H, BASE_W, PRESETS, type Coat, type KbStyle, type MediaKind, type MouseStyle } from '../shared/types'
 import type { KeyInfo } from '../shared/keymap'
 import { KB, KeyboardView } from './keyboard'
 import { Particles } from './particles'
@@ -19,12 +19,14 @@ export type Behavior = 'monitor' | 'cat'
 type ActKind = 'lick' | 'scratch' | 'yarn'
 interface Act { kind: ActKind; t: number; dur: number; arm: Arm; marks: number }
 interface PawCmd { x: number; y: number; press: number; scale?: number }
-interface ActOut { paw: Partial<Record<Arm, PawCmd>>; closure: number; roll: number; faceY: number; look: { x: number; y: number } | null; tongue: boolean; wide: number }
+interface ActOut { paw: Partial<Record<Arm, PawCmd>>; closure: number; roll: number; faceY: number; look: { x: number; y: number } | null; tongue: boolean; wide: number; mouth: number }
 const LIE_HEAD = { x: 130, y: 316 }
 
 export interface CatHooks {
   purr(on: boolean): void
   state(s: CatState): void
+  /** the cat wants to make an angry noise (tail grabbed) */
+  voice(ev: 'yowl' | 'hiss' | 'growl' | 'growlStop'): void
 }
 
 // ── geometry (viewBox 420 × 440) ──
@@ -39,6 +41,7 @@ const EYE_R = 21
 const PUPIL_MAX = 7
 const DECOYS = ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'q', 'w', 'e', 'r', 'u', 'i', 'o', 'z', 'x', 'c', 'v', 'n', 'm']
 const MOUSE_HOME = { x: 58, y: 378 }
+const BUCKET = { x: 368, y: 384 } // popcorn bucket (viewer's right of the keyboard)
 
 const BODY_D =
   'M184 158 C160 200 138 268 141 322 Q142 347 170 347 L250 347 Q278 347 279 322 C282 268 260 200 236 158 Z'
@@ -104,6 +107,7 @@ const TEMPLATE = `
     <path id="tailOut" fill="none" stroke-linecap="round" stroke-width="23" class="outline-s"/>
     <path id="tail" fill="none" stroke-linecap="round" stroke-width="20" class="pts-s" pathLength="100"/>
     <path id="tailTip" fill="none" stroke-linecap="round" stroke-width="20" class="tip-s" pathLength="100" stroke-dasharray="0 88 12"/>
+    <path id="tailHit" data-hit="tail" fill="none" stroke="rgba(0,0,0,0.004)" stroke-linecap="round" stroke-width="38"/>
   </g>
 
   <g id="bodyG" data-hit="body">
@@ -122,6 +126,16 @@ const TEMPLATE = `
   </g>
 
   <g id="kbHost"></g>
+
+  <g id="popG" style="display:none">
+    <g id="popPuffs" fill="#fff6d6" stroke="#e8c860" stroke-width="1.2">
+      <circle cx="-12" cy="-30" r="8"/><circle cx="0" cy="-35" r="9"/><circle cx="12" cy="-30" r="8"/><circle cx="-5" cy="-26" r="7"/><circle cx="8" cy="-25" r="6.5"/>
+      <circle cx="-17" cy="-24" r="6"/><circle cx="17" cy="-24" r="6"/>
+    </g>
+    <path d="M-21 -24 L21 -24 L16 22 L-16 22 Z" fill="#ffffff" stroke="#b9b9c2" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M-14 -24 L-10 22 L-5 22 L-7 -24 Z M3 -24 L5 22 L10 22 L8 -24 Z M15 -24 L13 22 L16 22 L21 -24 Z" fill="#e5383b"/>
+    <path d="M-21 -24 L21 -24" stroke="#b9b9c2" stroke-width="3" stroke-linecap="round"/>
+  </g>
 
   <g id="mouseG" data-hit="body">
     <g id="mM">
@@ -154,6 +168,7 @@ const TEMPLATE = `
     <path id="armR" fill="none" stroke-linecap="round" class="fur-s"/>
     <g id="pawL"><ellipse rx="17.5" ry="14" class="pts outline"/><path d="M-12 -3 Q-10 -9 -3 -10.5" class="rim"/></g>
     <g id="pawR"><ellipse rx="17.5" ry="14" class="pts outline"/><path d="M-12 -3 Q-10 -9 -3 -10.5" class="rim"/></g>
+    <g id="popHold" style="display:none" fill="#fff6d6" stroke="#e8c860" stroke-width="1.1"><circle cx="-4" cy="-14" r="6"/><circle cx="5" cy="-16" r="5.5"/><circle cx="0" cy="-20" r="4.6"/></g>
   </g>
 
   <g id="headG" data-hit="head">
@@ -182,12 +197,20 @@ const TEMPLATE = `
       <g id="eyeRx" transform="translate(${EYE_X[1]} ${EYE_Y})" style="display:none">
         <path class="sleepArc eye-s" d="M-15 -1 Q0 6.5 15 -1"/><path class="happyArc eye-s" d="M-15 4 Q0 -10 15 4"/>
       </g>
+      <ellipse id="mouth" cx="210" cy="139" rx="7" ry="1" fill="#5a1d2a" style="display:none"/>
       <ellipse id="tongue" cx="221" cy="139" rx="5.5" ry="4" fill="#ff8fa6" style="display:none"/>
+      <g id="brows" style="display:none" fill="none" stroke="var(--whisker)" stroke-width="4.4" stroke-linecap="round"><path d="M150 82 L192 97"/><path d="M270 82 L228 97"/></g>
       <path d="M204.5 126 Q210 124 215.5 126 Q213 133 210 133.6 Q207 133 204.5 126 Z" class="nose"/>
       <g id="whisk" class="whisk" fill="none" stroke-width="1.5" stroke-linecap="round">
         <path d="M158 126 L137 120 M158 132 L135 133 M159 138 L139 146"/>
         <path d="M262 126 L283 120 M262 132 L285 133 M261 138 L281 146"/>
       </g>
+    </g>
+    <g id="phonesG" style="display:none">
+      <path d="M147 104 C141 38 279 38 273 104" fill="none" stroke="#1d1e26" stroke-width="10" stroke-linecap="round"/>
+      <path d="M149 98 C145 46 275 46 271 98" fill="none" stroke="var(--eye)" stroke-width="2.2" stroke-linecap="round" opacity=".85"/>
+      <g id="cupL"><rect x="130" y="86" width="24" height="42" rx="11" fill="#2b2d38" stroke="#12131a" stroke-width="2"/><rect x="134" y="92" width="9" height="30" rx="4.5" fill="var(--eye)" opacity=".75"/></g>
+      <g id="cupR"><rect x="266" y="86" width="24" height="42" rx="11" fill="#2b2d38" stroke="#12131a" stroke-width="2"/><rect x="277" y="92" width="9" height="30" rx="4.5" fill="var(--eye)" opacity=".75"/></g>
     </g>
   </g>
 
@@ -255,6 +278,19 @@ export class Cat {
   private swatOn = false
   private pawScale: Record<Arm, number> = { L: 1, R: 1 }
   private marks: Array<{ el: SVGGElement; age: number }> = []
+
+  // auto-detected activity + cute reactions
+  private media: MediaKind = 'none'
+  private phonesK = 0
+  private popK = 0
+  private noteAcc = 0
+  private eat: { t: number; crumb: number } | null = null
+  private eatNextAt = 0
+  private tailHeld = false
+  private angryUntil = 0
+  private angryK = 0
+  private angerAcc = 0
+  private say = { t: 0, dur: 0 }
 
   constructor(host: HTMLElement, private input: InputTracker, private privacy: PrivacyGuard, private hooks: CatHooks) {
     host.innerHTML = TEMPLATE
@@ -333,6 +369,38 @@ export class Cat {
   }
 
   setScale(s: number) { this.scale = s }
+
+  /** What the PC is playing right now (music → headphones, video → popcorn). */
+  setMedia(m: MediaKind) {
+    if (m === this.media) return
+    this.media = m
+    if (m === 'video') this.eatNextAt = performance.now() + 3500
+    if (m !== 'video') this.eat = null
+  }
+
+  /** The user grabs (or lets go of) the tail. */
+  grabTail(on: boolean) {
+    const now = performance.now()
+    if (on === this.tailHeld) return
+    this.tailHeld = on
+    this.lastInteract = now
+    if (on) {
+      if (this.state === 'sleep') { this.tailHeld = false; return }
+      this.angryUntil = now + 99999
+      this.eat = null
+      this.hooks.voice('yowl')
+      this.hooks.voice('growl')
+    } else {
+      this.angryUntil = now + 1400
+      this.hooks.voice('growlStop')
+      this.hooks.voice('hiss')
+    }
+  }
+
+  get angry() { return this.tailHeld || performance.now() < this.angryUntil }
+
+  /** The mouth opens for a meow of the given length (seconds). */
+  meowAnim(dur: number) { this.say = { t: 0, dur: Math.max(0.2, dur) } }
   setOptions(o: { followMouse: boolean; purrOn: boolean; behavior: Behavior; sleepMouseMin: number; sleepPlayMin: number }) {
     if (o.behavior !== this.mode) { this.mode = o.behavior; this.lastInteract = this.lastWakeAt = performance.now(); this.endAct() }
     this.sleepMouseMs = o.sleepMouseMin * 60000
@@ -493,7 +561,7 @@ export class Cat {
     }
 
     // ── cat-mode behaviours: swat at the cursor, play with yarn, lick, scratch ──
-    const out: ActOut = { paw: {}, closure: 0, roll: 0, faceY: 0, look: null, tongue: false, wide: 0 }
+    const out: ActOut = { paw: {}, closure: 0, roll: 0, faceY: 0, look: null, tongue: false, wide: 0, mouth: 0 }
     this.swatOn = false
     if (this.mode === 'cat' && !asleep) {
       const near = !!cur && Math.hypot(cur.x - 210, cur.y - 250) < 230
@@ -501,7 +569,14 @@ export class Cat {
       this.runCatMode(dt, now, cur, near, out)
     } else if (this.act) this.endAct()
     this.updateProps(dt)
+    this.runReactions(dt, now, out, asleep)
     this.$.tongue.style.display = out.tongue ? '' : 'none'
+    {
+      const mo = this.$.mouth
+      const open = clamp(out.mouth, 0, 1)
+      mo.style.display = open > 0.04 ? '' : 'none'
+      if (open > 0.04) { mo.setAttribute('ry', (1 + 6.5 * open).toFixed(2)); mo.setAttribute('rx', (5.5 + 2.5 * open).toFixed(2)); mo.setAttribute('cy', (137 + 3.2 * open).toFixed(2)) }
+    }
 
     // ── what is it looking at? ──
     const typing = now - this.lastKeyAt < 1100 && !asleep
@@ -585,9 +660,9 @@ export class Cat {
     // ── ears ──
     const perkT = (nearCursor ? 1 : 0) + (this.wakeT > 0 ? 1 : 0) + (typing ? 0.3 : 0)
     this.perk = damp(this.perk, clamp(perkT, 0, 1) - (asleep ? 0.5 : zone ? 0.25 : 0), 12, dt)
-    const earL = -this.perk * 8 + (this.earSide < 0 ? -twitch * 16 : 0)
-    const earR = this.perk * 8 + (this.earSide > 0 ? twitch * 16 : 0)
-    const earS = 1 + Math.max(0, this.perk) * 0.07
+    const earL = -this.perk * 8 + (this.earSide < 0 ? -twitch * 16 : 0) - this.angryK * 22
+    const earR = this.perk * 8 + (this.earSide > 0 ? twitch * 16 : 0) + this.angryK * 22
+    const earS = 1 + Math.max(0, this.perk) * 0.07 - this.angryK * 0.14
     const fxE = this.faceX * 0.3, fyE = this.faceY * 0.3
     this.$.earLg.setAttribute('transform', `translate(${fxE.toFixed(2)} ${fyE.toFixed(2)}) rotate(${earL.toFixed(2)} 178 86) translate(178 86) scale(1 ${earS.toFixed(3)}) translate(-178 -86)`)
     this.$.earRg.setAttribute('transform', `translate(${fxE.toFixed(2)} ${fyE.toFixed(2)}) rotate(${earR.toFixed(2)} 242 86) translate(242 86) scale(1 ${earS.toFixed(3)}) translate(-242 -86)`)
@@ -702,6 +777,11 @@ export class Cat {
       const ps = this.pawScale[arm]
       const psx = (1 + 0.1 * p.press) * ps, psy = (1 - 0.16 * p.press) * ps
       paw.setAttribute('transform', `translate(${P.x.toFixed(1)} ${P.y.toFixed(1)}) scale(${psx.toFixed(3)} ${psy.toFixed(3)})`)
+      if (arm === 'R') {
+        const hold = !!this.eat && this.eat.t > 0.8 && this.eat.t < 1.9
+        this.$.popHold.style.display = hold ? '' : 'none'
+        if (hold) this.$.popHold.setAttribute('transform', `translate(${P.x.toFixed(1)} ${(P.y - 2).toFixed(1)})`)
+      }
     }
     // the arm gradient is anchored to the un-leaned shoulder; fine for these small leans.
 
@@ -718,14 +798,15 @@ export class Cat {
     }
 
     // ── tail ──
-    const wag = patting ? 5.2 : this.swatOn ? 3.2 : asleep ? 0.3 : 0.5
-    const wagAmp = patting ? 2.6 : this.swatOn ? 1.8 : asleep ? 0.45 : 1
+    const ang = this.angryK
+    const wag = patting ? 5.2 : ang > 0.2 ? 7 : this.swatOn ? 3.2 : asleep ? 0.3 : 0.5
+    const wagAmp = patting ? 2.6 : ang > 0.2 ? 3.4 : this.swatOn ? 1.8 : asleep ? 0.45 : 1
     this.tailPhase += dt * Math.PI * 2 * wag
     const a = Math.sin(this.tailPhase) * wagAmp
     const tb = this.shiftX * 0.5 + (bw - 1) * 62
     const tail = `M${(268 + tb).toFixed(1)} 331 C${(304 + tb).toFixed(1)} ${(349 + a * 3).toFixed(1)} ${(342 + a * 5 + tb).toFixed(1)} ${(336 + a * 5).toFixed(1)} ${(349 + a * 7).toFixed(1)} ${(302 + a * 8).toFixed(1)} Q${(352 + a * 8).toFixed(1)} ${(284 + a * 6).toFixed(1)} ${(368 + a * 5).toFixed(1)} ${(283 + a * 4).toFixed(1)}`
     this.$.tail.setAttribute('stroke-width', (20 + fat * 5).toFixed(1)); this.$.tailTip.setAttribute('stroke-width', (20 + fat * 5).toFixed(1)); this.$.tailOut.setAttribute('stroke-width', (23 + fat * 5).toFixed(1))
-    this.$.tail.setAttribute('d', tail); this.$.tailTip.setAttribute('d', tail); this.$.tailOut.setAttribute('d', tail)
+    this.$.tail.setAttribute('d', tail); this.$.tailTip.setAttribute('d', tail); this.$.tailOut.setAttribute('d', tail); this.$.tailHit.setAttribute('d', tail)
 
     // ── lying-down pose (sleeping): crossfade from the sitting rig ──
     this.lieK = damp(this.lieK, asleep ? 1 : 0, 5, dt)
@@ -809,7 +890,7 @@ export class Cat {
     const bored = now - this.lastInteract
     if (this.act && (bored < 1200 || patting)) this.endAct()
     if (!this.act) {
-      if (bored > 15000 && now >= this.nextActAt && !patting) this.startAct()
+      if (bored > 15000 && now >= this.nextActAt && !patting && !this.eat && !this.angry) this.startAct()
       if (!this.act) return
     }
     const a = this.act
@@ -859,6 +940,94 @@ export class Cat {
       }
     }
     if (a.t >= a.dur) { this.endAct(); this.nextActAt = now + rand(5000, 11000) }
+  }
+
+  /** Headphones (music), popcorn (video), tail anger and meow mouth. Fills `out` with extra poses. */
+  private runReactions(dt: number, now: number, out: ActOut, asleep: boolean) {
+    const hw = this.headWorld
+    const patting = this.patLeft > 0
+
+    // ── angry (tail held) ──
+    const angryT = !asleep && (this.tailHeld || now < this.angryUntil)
+    this.angryK = damp(this.angryK, angryT ? 1 : 0, 10, dt)
+    const ak = this.angryK
+    this.$.brows.style.display = ak > 0.05 ? '' : 'none'
+    this.$.brows.style.opacity = Math.min(1, ak * 1.5).toFixed(2)
+    if (ak > 0.05) {
+      out.roll += Math.sin(this.t * 34) * 3.2 * ak
+      out.faceY += 2 * ak
+      out.closure = Math.max(out.closure, 0.3 * ak)
+      out.mouth = Math.max(out.mouth, 0.55 * ak * (0.7 + 0.3 * Math.sin(this.t * 22)))
+      if (this.tailHeld) { this.angerAcc += dt; if (this.angerAcc > 0.7) { this.angerAcc = 0; this.particles.anger(hw.x + 52, hw.y - 52) } }
+    } else this.angerAcc = 0.5
+
+    // ── meow mouth ──
+    if (this.say.dur > 0) {
+      this.say.t += dt
+      if (this.say.t >= this.say.dur) this.say = { t: 0, dur: 0 }
+      else {
+        const k = this.say.t / this.say.dur
+        const env = Math.pow(Math.sin(Math.PI * k), 0.6)
+        out.mouth = Math.max(out.mouth, env * (0.75 + 0.25 * Math.sin(this.say.t * 15)))
+        out.faceY -= 3.5 * env
+        out.roll -= 2 * env * Math.sin(k * Math.PI * 2)
+        out.wide += 0.05 * env
+      }
+    }
+
+    // ── headphones: music is playing ──
+    this.phonesK = damp(this.phonesK, this.media === 'music' && !asleep ? 1 : 0, 7, dt)
+    const pk = this.phonesK
+    const ph = this.$.phonesG
+    ph.style.display = pk > 0.02 ? '' : 'none'
+    if (pk > 0.02) {
+      ph.style.opacity = Math.min(1, pk * 1.4).toFixed(2)
+      ph.setAttribute('transform', `translate(0 ${(-26 * (1 - pk)).toFixed(1)})`)
+      out.roll += Math.sin(this.t * 4.4) * 2.6 * pk
+      out.faceY += Math.sin(this.t * 8.8) * 1.1 * pk
+      out.closure = Math.max(out.closure, 0.32 * pk)
+      this.noteAcc += dt
+      if (this.noteAcc > 1.15 && pk > 0.9) { this.noteAcc = 0; this.particles.note(hw.x + (Math.random() < 0.5 ? -1 : 1) * rand(52, 80), hw.y - rand(8, 40)) }
+    } else this.noteAcc = 0.6
+
+    // ── popcorn: a video is playing ──
+    const wantPop = this.media === 'video' && !asleep
+    this.popK = damp(this.popK, wantPop ? 1 : 0, 6, dt)
+    const g = this.$.popG
+    g.style.display = this.popK > 0.02 ? '' : 'none'
+    if (this.popK > 0.02) {
+      g.style.opacity = Math.min(1, this.popK * 1.5).toFixed(2)
+      const wob = this.eat && this.eat.t > 0.7 && this.eat.t < 1.0 ? Math.sin(this.t * 40) * 1.2 : 0
+      g.setAttribute('transform', `translate(${(BUCKET.x + wob).toFixed(1)} ${(BUCKET.y + 14 + 26 * (1 - this.popK)).toFixed(1)})`)
+    }
+    const idleOk = this.mode === 'cat'
+      ? !this.act && !this.swatOn
+      : now - this.lastKeyAt > 1500 && now > this.mouseActiveUntil
+    if (this.eat) {
+      const e = this.eat
+      const typingNow = this.mode === 'monitor' && now - this.lastKeyAt < 250
+      if (!wantPop || patting || this.swatOn || this.tailHeld || typingNow) { this.eat = null; this.eatNextAt = now + 2500; return }
+      e.t += dt
+      const t = e.t
+      const M = { x: hw.x + 6, y: hw.y + 40 }
+      if (t < 0.7) { out.paw.R = { x: BUCKET.x - 4, y: BUCKET.y - 14, press: 0, scale: 1.1 }; out.look = { x: BUCKET.x, y: BUCKET.y }; out.faceY += 3 }
+      else if (t < 0.98) { out.paw.R = { x: BUCKET.x - 4, y: BUCKET.y - 10, press: 1, scale: 1.1 }; out.look = { x: BUCKET.x, y: BUCKET.y }; out.faceY += 3 }
+      else if (t < 3.2) {
+        out.paw.R = { x: M.x, y: M.y + (t > 1.7 ? Math.sin(t * 14) * 2 : 0), press: 0, scale: 1.05 }
+        if (t > 1.5) {
+          const chew = Math.abs(Math.sin(t * 13))
+          out.mouth = Math.max(out.mouth, 0.2 + 0.5 * chew)
+          out.faceY += chew * 1.6
+          out.closure = Math.max(out.closure, 0.45)
+          out.tongue = out.tongue || (t > 2.6 && Math.sin(t * 6) > 0.7)
+          e.crumb += dt
+          if (e.crumb > 0.4) { e.crumb = 0; this.particles.crumb(hw.x + rand(-8, 10), hw.y + 44) }
+        }
+      }
+      if (t >= 3.7) { this.eat = null; this.eatNextAt = now + rand(2500, 6500) }
+    } else if (wantPop && this.popK > 0.9 && idleOk && now >= this.eatNextAt && !patting && !this.tailHeld && !this.angry) {
+      this.eat = { t: 0, crumb: 0 }
+    }
   }
 
   /** Moves the yarn ball and fades out scratch marks. */

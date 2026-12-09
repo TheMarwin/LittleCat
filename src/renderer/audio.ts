@@ -280,4 +280,141 @@ export class Sfx {
     p.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08)
     setTimeout(() => { try { p.src.stop(); p.lfo.stop() } catch { /* already stopped */ } }, 450)
   }
+
+  // ───────────── cat voice (all synthesized, or your own imported files) ─────────────
+
+  private customIds: string[] = []
+  private customLoad: ((id: string) => Promise<Uint8Array | null>) | null = null
+  private customCache = new Map<string, AudioBuffer | null>()
+  private growl: { o1: OscillatorNode; o2: OscillatorNode; lfo: OscillatorNode; master: GainNode } | null = null
+
+  setCustomMeows(ids: string[], load: (id: string) => Promise<Uint8Array | null>) {
+    this.customIds = ids
+    this.customLoad = load
+    for (const k of [...this.customCache.keys()]) if (!ids.includes(k)) this.customCache.delete(k)
+  }
+
+  /** Voice recipe per style: [duration s, pitch contour Hz at 0 / mid / end, brightness, shake (trill) Hz]. */
+  private static readonly MEOWS: Record<string, { d: number; f: [number, number, number]; br: number; tr: number; gain: number }> = {
+    classic: { d: 0.8, f: [430, 640, 360], br: 1, tr: 0, gain: 1 },
+    kitten: { d: 0.5, f: [760, 1050, 700], br: 1.35, tr: 0, gain: 0.85 },
+    deep: { d: 0.95, f: [250, 340, 190], br: 0.75, tr: 0, gain: 1.05 },
+    sleepy: { d: 1.1, f: [360, 430, 230], br: 0.7, tr: 0, gain: 0.7 },
+    mrrp: { d: 0.32, f: [470, 580, 520], br: 0.95, tr: 26, gain: 0.8 },
+    demand: { d: 1.15, f: [470, 800, 520], br: 1.1, tr: 0, gain: 1.1 }
+  }
+
+  /** A meow. `style` is a built-in id or "custom". `boost` scales pitch (1 = normal, >1 = shriller). */
+  meow(volume: number, style: string, boost = 1): number {
+    if (volume <= 0) return 0
+    if (style === 'custom' && this.customIds.length) { void this.playCustom(volume); return 0.8 }
+    const ctx = this.ensure()
+    const m = Sfx.MEOWS[style] ?? Sfx.MEOWS.classic
+    const t0 = ctx.currentTime + 0.01
+    const d = m.d * (0.92 + Math.random() * 0.16)
+    const pv = (0.94 + Math.random() * 0.12) * boost
+    const [a, b, c] = m.f.map((x) => x * pv)
+    const t1 = t0 + d * 0.38, t2 = t0 + d
+    // glottal-ish source: a sawtooth with a little vibrato, pitch rising then falling
+    const src = ctx.createOscillator(); src.type = 'sawtooth'
+    src.frequency.setValueAtTime(a, t0)
+    src.frequency.linearRampToValueAtTime(b, t1)
+    src.frequency.exponentialRampToValueAtTime(c, t2)
+    const vib = ctx.createOscillator(); vib.frequency.value = 5.5
+    const vg = ctx.createGain(); vg.gain.value = a * 0.012
+    vib.connect(vg).connect(src.frequency)
+    // formant filters: "m - ee - ow" (F2 up to the "ee", then down to the "ow")
+    const br = m.br
+    const form = (f0: number, f1: number, f2: number, q: number, g: number) => {
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q
+      f.frequency.setValueAtTime(f0 * br, t0)
+      f.frequency.linearRampToValueAtTime(f1 * br, t1)
+      f.frequency.linearRampToValueAtTime(f2 * br, t0 + d * 0.78)
+      const gg = ctx.createGain(); gg.gain.value = g
+      src.connect(f); f.connect(gg)
+      return gg
+    }
+    const mix = ctx.createGain()
+    form(380, 560, 880, 7, 1.0).connect(mix)
+    form(1000, 2400, 1250, 9, 0.75).connect(mix)
+    form(2600, 3200, 2500, 10, 0.3).connect(mix)
+    // breathy noise on top
+    const nz = ctx.createBufferSource(); nz.buffer = this.noiseBuf(ctx); nz.loop = true
+    const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.value = 2400 * br; nf.Q.value = 0.7
+    const ng = ctx.createGain(); ng.gain.value = 0.05
+    nz.connect(nf).connect(ng).connect(mix)
+    const env = ctx.createGain()
+    const peak = Math.min(1, volume) * 0.5 * m.gain
+    env.gain.setValueAtTime(0.0001, t0)
+    env.gain.exponentialRampToValueAtTime(peak, t0 + Math.min(0.09, d * 0.15))
+    env.gain.setValueAtTime(peak, t0 + d * 0.55)
+    env.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.05)
+    mix.connect(env)
+    if (m.tr) { // the quick "mrrp" flutter
+      const tg = ctx.createGain(); tg.gain.value = 0.5
+      const tl = ctx.createOscillator(); tl.frequency.value = m.tr
+      const tl2 = ctx.createGain(); tl2.gain.value = 0.5
+      tl.connect(tl2).connect(tg.gain)
+      env.connect(tg).connect(ctx.destination)
+      tl.start(t0); tl.stop(t2 + 0.1)
+    } else env.connect(ctx.destination)
+    src.start(t0); vib.start(t0); nz.start(t0)
+    const end = t2 + 0.12
+    src.stop(end); vib.stop(end); nz.stop(end)
+    return d
+  }
+
+  private async playCustom(volume: number) {
+    const id = this.customIds[Math.floor(Math.random() * this.customIds.length)]
+    const ctx = this.ensure()
+    let buf = this.customCache.get(id)
+    if (buf === undefined) {
+      const raw = this.customLoad ? await this.customLoad(id) : null
+      buf = raw ? await ctx.decodeAudioData(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer).catch(() => null) : null
+      this.customCache.set(id, buf)
+    }
+    if (!buf) { this.meow(volume, 'classic'); return }
+    const src = ctx.createBufferSource(); src.buffer = buf
+    const g = ctx.createGain(); g.gain.value = Math.min(1, volume)
+    src.connect(g).connect(ctx.destination)
+    src.start()
+    src.stop(ctx.currentTime + Math.min(buf.duration, 4))
+  }
+
+  /** Angry hiss: a short burst of filtered noise. */
+  hiss(volume: number) {
+    if (volume <= 0) return
+    const ctx = this.ensure()
+    const t = ctx.currentTime
+    this.burst(ctx, t, 0.55, 'highpass', 3200, 0.7, volume * 0.35, ctx.destination)
+    this.burst(ctx, t + 0.02, 0.5, 'bandpass', 6500, 1.2, volume * 0.25, ctx.destination)
+  }
+
+  /** Low angry growl while the tail is held. */
+  startGrowl(volume: number) {
+    if (volume <= 0) return
+    const ctx = this.ensure()
+    if (this.growl) return
+    const o1 = ctx.createOscillator(); o1.type = 'sawtooth'; o1.frequency.value = 85
+    const o2 = ctx.createOscillator(); o2.type = 'square'; o2.frequency.value = 128
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 2
+    const am = ctx.createGain(); am.gain.value = 0.6
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 27
+    const lg = ctx.createGain(); lg.gain.value = 0.4
+    lfo.connect(lg).connect(am.gain)
+    const master = ctx.createGain(); master.gain.value = 0
+    master.gain.setTargetAtTime(volume * 0.22, ctx.currentTime, 0.1)
+    o1.connect(lp); o2.connect(lp)
+    lp.connect(am).connect(master).connect(ctx.destination)
+    o1.start(); o2.start(); lfo.start()
+    this.growl = { o1, o2, lfo, master }
+  }
+
+  stopGrowl() {
+    if (!this.growl || !this.ctx) return
+    const g = this.growl
+    this.growl = null
+    g.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08)
+    setTimeout(() => { try { g.o1.stop(); g.o2.stop(); g.lfo.stop() } catch { /* already stopped */ } }, 450)
+  }
 }

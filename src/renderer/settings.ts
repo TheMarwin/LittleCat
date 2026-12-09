@@ -1,7 +1,7 @@
 // Settings window UI. Every change is applied live (sent to main, saved by electron-store and
 // broadcast back to the cat window). All text goes through t() (see shared/i18n.ts).
 import './settings.css'
-import { PRESETS, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
+import { MEOW_STYLES, PRESETS, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
 import { LANGS, isLang, isRtl, t as tr, type Key } from '../shared/i18n'
 import { Sfx } from './audio'
 import { installShim } from './api-shim'
@@ -10,6 +10,8 @@ if (!window.api) installShim()
 const api = window.api
 const sfx = new Sfx()
 let importMsg = ''
+let meowMsg = ''
+let media: MediaKind = 'none'
 let version = ''
 const app = document.getElementById('app') as HTMLElement
 let s: Settings
@@ -18,6 +20,7 @@ let draft: Coat = { ...PRESETS.black, name: '' }
 const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const set = (p: Partial<Settings>) => void api.setSettings(p)
 const T = (k: Key, vars?: Record<string, string | number>) => tr(s.lang, k, vars)
+const detText = () => T('det_now', { x: T(media === 'music' ? 'det_music_v' : media === 'video' ? 'det_video_v' : 'det_none') })
 const mins = (n: number) => (n === 0 ? T('val_off') : T('unit_min', { n }))
 
 const toggle = (id: string, label: string, on: boolean, hint = '') =>
@@ -58,6 +61,11 @@ function render() {
       ${toggle('catSound', T('beh_catsound'), s.catKeySound)}`}
     ${toggle('locked', T('locked'), s.locked, T('locked_hint'))}
     <div class="row"><label>${T('position')} <div class="hint">${T('position_hint')}</div></label><button class="btn ghost" id="reset">${T('reset_pos')}</button></div>
+  </section>
+
+  <section><h2>${T('sec_auto')}</h2>
+    ${toggle('autoDet', T('auto_on'), s.autoDetect, T('auto_hint'))}
+    ${s.autoDetect ? `${toggle('detMusic', T('det_music'), s.detectMusic)}${toggle('detVideo', T('det_video'), s.detectVideo)}<div class="hint" id="detNow">${detText()}</div>` : ''}
   </section>
 
   <section><h2>${T('sec_coat')}</h2><div class="chips">${presets}</div></section>
@@ -108,6 +116,19 @@ function render() {
     ${toggle('purr', T('purr'), s.purrOn)}
   </section>
 
+  <section><h2>${T('sec_voice')}</h2>
+    ${toggle('voiceOn', T('voice_on'), s.catVoice, T('voice_hint'))}
+    ${s.catVoice ? `
+    <div class="row"><label>${T('meow_style')}</label>
+      <select id="meowStyle">${MEOW_STYLES.map((id) => `<option value="${id}" ${s.meowStyle === id ? 'selected' : ''}>${T(('mw_' + id) as Key)}</option>`).join('')}${s.customMeows.length ? `<option value="custom" ${s.meowStyle === 'custom' ? 'selected' : ''}>${T('mw_custom')} (${s.customMeows.length})</option>` : ''}</select>
+      <button class="btn ghost" id="meowTest">${T('meow_test')}</button></div>
+    <div class="hint" style="margin-bottom:6px">${T('meow_freq')}</div>
+    <div class="chips" style="margin-bottom:10px">${(['freq_rare', 'freq_normal', 'freq_often'] as Key[]).map((l, i) => `<button class="chip ${s.meowFreq === i ? 'on' : ''}" data-freq="${i}">${T(l)}</button>`).join('')}</div>
+    <div class="row"><label>${T('meow_import')}<div class="hint">${T('meow_note')}</div></label><button class="btn ghost" id="meowImp">${T('meow_import')}</button></div>
+    ${s.customMeows.length ? `<div class="row"><label>${T('meow_count', { n: s.customMeows.length })}</label><button class="btn ghost" id="meowClear">${T('meow_clear')}</button></div>` : ''}
+    ${meowMsg ? `<div class="hint" style="color:#ffb0a0">${esc(meowMsg)}</div>` : ''}` : ''}
+  </section>
+
   <section><h2>${T('sec_privacy')}</h2>
     ${toggle('letters', T('letters'), s.lettersOn)}
     ${toggle('privacy', T('privacy'), s.privacy)}
@@ -130,6 +151,15 @@ function bind() {
   const chk = (id: string, key: keyof Settings) => q<HTMLInputElement>('#' + id).addEventListener('change', (e) => set({ [key]: (e.target as HTMLInputElement).checked }))
   chk('green', 'greenScreen'); app.querySelector('#follow')?.addEventListener('change', (e) => set({ followMouse: (e.target as HTMLInputElement).checked })); chk('locked', 'locked'); chk('sound', 'soundOn')
   chk('purr', 'purrOn'); app.querySelector('#packRandom')?.addEventListener('change', (e) => set({ packRandom: (e.target as HTMLInputElement).checked })); chk('letters', 'lettersOn'); chk('privacy', 'privacy'); chk('auto', 'autoLaunch')
+
+  const on = (id: string, key: keyof Settings) => app.querySelector(`#${id}`)?.addEventListener('change', (e) => set({ [key]: (e.target as HTMLInputElement).checked }))
+  on('autoDet', 'autoDetect'); on('detMusic', 'detectMusic'); on('detVideo', 'detectVideo'); on('voiceOn', 'catVoice')
+  sfx.setCustomMeows(s.customMeows.map((m) => m.id), (id) => api.getMeow(id))
+  app.querySelector('#meowStyle')?.addEventListener('change', (e) => { const v = (e.target as HTMLSelectElement).value; set({ meowStyle: v }); sfx.meow(Math.max(0.4, s.volume), v) })
+  app.querySelector('#meowTest')?.addEventListener('click', () => sfx.meow(Math.max(0.4, s.volume), s.meowStyle))
+  app.querySelectorAll<HTMLElement>('[data-freq]').forEach((b) => b.addEventListener('click', () => set({ meowFreq: Number(b.dataset.freq) })))
+  app.querySelector('#meowImp')?.addEventListener('click', async () => { const r = await api.importMeows(); meowMsg = r.error ? T('import_failed', { e: r.error }) : ''; if (r.error) render() })
+  app.querySelector('#meowClear')?.addEventListener('click', () => void api.clearMeows())
 
   // sliders update live without re-rendering (so dragging isn't interrupted)
   const live = (id: string, key: keyof Settings, extra?: (v: number) => Partial<Settings>, fmt?: (v: number) => string) => {
@@ -204,6 +234,8 @@ api.onSettings((n) => {
   s = n
   if (!typing || prevCoat !== n.coat) render() // don't rebuild the DOM under an active slider/picker
 })
+api.onMedia((m) => { media = m; const el = app.querySelector('#detNow'); if (el) el.textContent = detText() })
+void api.getMedia().then((m) => { media = m; const el = app.querySelector('#detNow'); if (el) el.textContent = detText() })
 void api.getVersion().then((v) => { version = v; if (s) render() })
 void api.getSettings().then((n) => {
   s = n
