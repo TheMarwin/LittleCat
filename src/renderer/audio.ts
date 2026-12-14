@@ -417,4 +417,12 @@ export class Sfx {
     g.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08)
     setTimeout(() => { try { g.o1.stop(); g.o2.stop(); g.lfo.stop() } catch { /* already stopped */ } }, 450)
   }
+
+  /** Soft two-note chime for the end of a focus/break phase. */
+  chime(volume: number) {
+    if (volume <= 0) return
+    const ctx = this.ensure()
+    const t = ctx.currentTime
+    for (const [i, f] of [660, 880].entries()) this.tone(ctx, t + i * 0.16, 'sine', f, f, 0.55, Math.min(1, volume) * 0.22, ctx.destination)
+  }
 }

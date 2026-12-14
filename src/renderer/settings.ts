@@ -1,7 +1,7 @@
 // Settings window UI. Every change is applied live (sent to main, saved by electron-store and
 // broadcast back to the cat window). All text goes through t() (see shared/i18n.ts).
 import './settings.css'
-import { MEOW_STYLES, PRESETS, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
+import { MEOW_STYLES, PRESETS, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type FocusView, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
 import { LANGS, isLang, isRtl, t as tr, type Key } from '../shared/i18n'
 import { Sfx } from './audio'
 import { installShim } from './api-shim'
@@ -12,6 +12,11 @@ const sfx = new Sfx()
 let importMsg = ''
 let meowMsg = ''
 let media: MediaKind = 'none'
+let fv: FocusView | null = null
+const PERS = ['lazy', 'playful', 'curious', 'professional', 'chaotic'] as const
+const QUICK = [5, 10, 15, 25, 30, 60]
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const toMin = (v: string) => { const [h, m] = v.split(':').map(Number); return (h || 0) * 60 + (m || 0) }
 let version = ''
 const app = document.getElementById('app') as HTMLElement
 let s: Settings
@@ -21,6 +26,34 @@ const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const set = (p: Partial<Settings>) => void api.setSettings(p)
 const T = (k: Key, vars?: Record<string, string | number>) => tr(s.lang, k, vars)
 const detText = () => T('det_now', { x: T(media === 'music' ? 'det_music_v' : media === 'video' ? 'det_video_v' : 'det_none') })
+const minsOf = (ms: number) => T('unit_min', { n: Math.round(ms / 60000) })
+const fmtClock = (ms: number) => { const x = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}` }
+function focusStatus(): string {
+  if (!fv || fv.phase === 'idle') return T('ph_idle')
+  const rem = fv.running ? fv.endsAt - Date.now() : fv.remainingMs
+  return `${T(('ph_' + fv.phase) as Key)} · ${fmtClock(rem)}${fv.running ? '' : ' ⏸'}`
+}
+function chart(): string {
+  const d = fv?.stats.perDay ?? []
+  const max = Math.max(60000, ...d.map((x) => x.ms))
+  return `<svg viewBox="0 0 224 64" width="100%" height="64" role="img">${d.map((x, i) => {
+    const h = Math.round((x.ms / max) * 40)
+    const label = new Intl.DateTimeFormat(s.lang, { weekday: 'short' }).format(new Date(x.day + 'T12:00:00'))
+    return `<rect x="${i * 32 + 6}" y="${46 - h}" width="20" height="${Math.max(2, h)}" rx="4" fill="${x.ms ? '#c9e834' : '#3a3b44'}"><title>${esc(minsOf(x.ms))}</title></rect><text x="${i * 32 + 16}" y="60" text-anchor="middle" font-size="8.5" fill="#9a9ba5">${esc(label)}</text>`
+  }).join('')}</svg>`
+}
+function drawFocus() {
+  const st = app.querySelector('#fStatus'); if (st) st.textContent = focusStatus()
+  const ch = app.querySelector('#fChart'); if (ch) ch.innerHTML = chart()
+  const sm = app.querySelector('#fSummary')
+  if (sm && fv) {
+    const x = fv.stats
+    sm.innerHTML = [['st_today', minsOf(x.todayMs)], ['st_week', minsOf(x.weekMs)], ['st_done', String(x.completed)], ['st_int', String(x.interrupted)], ['st_avg', minsOf(x.avgMs)], ['st_streak', T('st_days', { n: x.streakDays })]]
+      .map(([k, v]) => `<div class="stat"><b>${esc(v)}</b><span>${T(k as Key)}</span></div>`).join('')
+  }
+  const run = app.querySelector('#fRun') as HTMLElement | null
+  if (run) { run.dataset.state = !fv || fv.phase === 'idle' ? 'idle' : fv.running ? 'running' : 'paused' }
+}
 const mins = (n: number) => (n === 0 ? T('val_off') : T('unit_min', { n }))
 
 const toggle = (id: string, label: string, on: boolean, hint = '') =>
@@ -61,6 +94,40 @@ function render() {
       ${toggle('catSound', T('beh_catsound'), s.catKeySound)}`}
     ${toggle('locked', T('locked'), s.locked, T('locked_hint'))}
     <div class="row"><label>${T('position')} <div class="hint">${T('position_hint')}</div></label><button class="btn ghost" id="reset">${T('reset_pos')}</button></div>
+  </section>
+
+  <section><h2>${T('sec_focus')}</h2>
+    <div class="row"><label><b id="fStatus">${focusStatus()}</b></label>
+      <span id="fRun" data-state="${!fv || fv.phase === 'idle' ? 'idle' : fv.running ? 'running' : 'paused'}" class="fbtns">
+        <button class="btn" data-f="start">${T('f_start')}</button><button class="btn ghost" data-f="pause">${T('f_pause')}</button><button class="btn" data-f="resume">${T('f_resume')}</button>
+        <button class="btn ghost" data-f="skip">${T('f_skip')}</button><button class="btn ghost" data-f="reset">${T('f_reset')}</button><button class="btn ghost" data-f="stop">${T('f_stop')}</button></span></div>
+    <div class="hint" style="margin:6px 0">${T('f_quick')}</div>
+    <div class="chips" style="margin-bottom:8px">${QUICK.map((n) => `<button class="chip" data-quick="${n}">${T('unit_min', { n })}</button>`).join('')}
+      <input type="number" id="qCustom" min="1" max="600" placeholder="${esc(T('f_custom'))}" style="width:110px"><button class="btn ghost" id="qGo">▶</button></div>
+    ${slider('focusMin', T('f_focus_len'), s.focusMin, 5, 90, 1, T('unit_min', { n: s.focusMin }))}
+    ${slider('shortMin', T('f_short_len'), s.shortMin, 1, 30, 1, T('unit_min', { n: s.shortMin }))}
+    ${slider('longMin', T('f_long_len'), s.longMin, 5, 60, 1, T('unit_min', { n: s.longMin }))}
+    ${slider('focusRounds', T('f_rounds'), s.focusRounds, 1, 8, 1, String(s.focusRounds))}
+    ${toggle('fAuto', T('f_auto_next'), s.focusAutoNext)}${toggle('fSound', T('f_sound'), s.focusSound)}${toggle('fBadge', T('f_badge'), s.focusBadge)}
+  </section>
+
+  <section><h2>${T('sec_stats')}</h2>
+    <div id="fSummary" class="stats"></div><div id="fChart"></div>
+    <div class="row"><label><div class="hint">${T('st_hint')}</div></label><button class="btn ghost" id="fClear">${T('st_clear')}</button></div>
+  </section>
+
+  <section><h2>${T('sec_notif')}</h2>
+    ${toggle('nOn', T('notif_on'), s.notifOn)}${toggle('nFocus', T('notif_focus_c'), s.notifFocus)}${toggle('nComp', T('notif_comp_c'), s.notifCompanion)}
+    ${toggle('qOn', T('quiet_on'), s.quietOn)}
+    ${s.quietOn ? `<div class="row"><label>${T('quiet_from')} / ${T('quiet_to')}</label><input type="time" id="qStart" value="${hhmm(s.quietStart)}"><input type="time" id="qEnd" value="${hhmm(s.quietEnd)}"></div>` : ''}
+    ${toggle('dndOn', T('dnd'), s.dnd)}
+  </section>
+
+  <section><h2>${T('sec_comp')}</h2>
+    <div class="hint" style="margin-bottom:6px">${T('pers')}</div>
+    <div class="chips" style="margin-bottom:6px">${PERS.map((p) => `<button class="chip ${s.personality === p ? 'on' : ''}" data-pers="${p}">${T(('pers_' + p) as Key)}</button>`).join('')}</div>
+    <div class="hint" style="margin-bottom:8px">${T('pers_hint')}</div>
+    ${toggle('tBased', T('time_based'), s.timeBased)}${toggle('dlg', T('dialogue'), s.dialogue)}
   </section>
 
   <section><h2>${T('sec_auto')}</h2>
@@ -130,6 +197,7 @@ function render() {
   </section>
 
   <section><h2>${T('sec_privacy')}</h2>
+    ${toggle('gInput', T('global_input'), s.globalInput, T('global_input_hint'))}
     ${toggle('letters', T('letters'), s.lettersOn)}
     ${toggle('privacy', T('privacy'), s.privacy)}
     <div class="note">${T('privacy_note')}</div>
@@ -144,6 +212,7 @@ function render() {
 
   <section class="gh"><div class="row"><label>${T('github')}<div class="hint">${T('github_hint')} · github.com/TheMarwin/LittleCat</div></label><button class="btn" id="github">GitHub ↗</button></div></section>`
   bind()
+  drawFocus()
 }
 
 function bind() {
@@ -154,6 +223,16 @@ function bind() {
 
   const on = (id: string, key: keyof Settings) => app.querySelector(`#${id}`)?.addEventListener('change', (e) => set({ [key]: (e.target as HTMLInputElement).checked }))
   on('autoDet', 'autoDetect'); on('detMusic', 'detectMusic'); on('detVideo', 'detectVideo'); on('voiceOn', 'catVoice')
+  const fcmd = (t: 'start' | 'pause' | 'resume' | 'stop' | 'skip' | 'reset') => void api.focusCmd({ t })
+  app.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.addEventListener('click', () => fcmd(b.dataset.f as Parameters<typeof fcmd>[0])))
+  app.querySelectorAll<HTMLElement>('[data-quick]').forEach((b) => b.addEventListener('click', () => void api.focusCmd({ t: 'quick', minutes: Number(b.dataset.quick) })))
+  q('#qGo').addEventListener('click', () => { const n = Number(q<HTMLInputElement>('#qCustom').value); if (n >= 1) void api.focusCmd({ t: 'quick', minutes: n }) })
+  q('#fClear').addEventListener('click', () => void api.clearFocusHistory())
+  on('fAuto', 'focusAutoNext'); on('fSound', 'focusSound'); on('fBadge', 'focusBadge'); on('nOn', 'notifOn'); on('nFocus', 'notifFocus'); on('nComp', 'notifCompanion')
+  on('qOn', 'quietOn'); on('dndOn', 'dnd'); on('tBased', 'timeBased'); on('dlg', 'dialogue'); on('gInput', 'globalInput')
+  app.querySelector('#qStart')?.addEventListener('change', (e) => set({ quietStart: toMin((e.target as HTMLInputElement).value) }))
+  app.querySelector('#qEnd')?.addEventListener('change', (e) => set({ quietEnd: toMin((e.target as HTMLInputElement).value) }))
+  app.querySelectorAll<HTMLElement>('[data-pers]').forEach((b) => b.addEventListener('click', () => set({ personality: b.dataset.pers })))
   sfx.setCustomMeows(s.customMeows.map((m) => m.id), (id) => api.getMeow(id))
   app.querySelector('#meowStyle')?.addEventListener('change', (e) => { const v = (e.target as HTMLSelectElement).value; set({ meowStyle: v }); sfx.meow(Math.max(0.4, s.volume), v) })
   app.querySelector('#meowTest')?.addEventListener('click', () => sfx.meow(Math.max(0.4, s.volume), s.meowStyle))
@@ -172,6 +251,7 @@ function bind() {
     })
   }
   live('scale', 'scale', () => ({ sizePreset: 'custom' })); live('opacity', 'opacity'); live('volume', 'volume'); live('fat', 'fat'); live('faceFat', 'faceFat')
+  live('focusMin', 'focusMin', undefined, (v) => T('unit_min', { n: v })); live('shortMin', 'shortMin', undefined, (v) => T('unit_min', { n: v })); live('longMin', 'longMin', undefined, (v) => T('unit_min', { n: v })); live('focusRounds', 'focusRounds', undefined, (v) => String(v))
   live('sleepMouse', 'catSleepMouseMin', undefined, mins); live('sleepPlay', 'catSleepPlayMin', undefined, mins)
   app.querySelector('#catSound')?.addEventListener('change', (e) => set({ catKeySound: (e.target as HTMLInputElement).checked }))
   app.querySelectorAll<HTMLElement>('[data-fat]').forEach((b) => b.addEventListener('click', () => set({ fat: Number(b.dataset.fat) })))
@@ -234,6 +314,9 @@ api.onSettings((n) => {
   s = n
   if (!typing || prevCoat !== n.coat) render() // don't rebuild the DOM under an active slider/picker
 })
+api.onFocus((v) => { fv = v; drawFocus() })
+void api.getFocus().then((v) => { fv = v; drawFocus() })
+setInterval(drawFocus, 1000)
 api.onMedia((m) => { media = m; const el = app.querySelector('#detNow'); if (el) el.textContent = detText() })
 void api.getMedia().then((m) => { media = m; const el = app.querySelector('#detNow'); if (el) el.textContent = detText() })
 void api.getVersion().then((v) => { version = v; if (s) render() })

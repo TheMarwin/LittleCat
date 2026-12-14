@@ -4,8 +4,9 @@
 //  - global input hook (see inputHook.ts), cursor polling for eye tracking
 //  - settings persistence (electron-store), remembered window position, start-with-Windows
 //  - hard block on every network request: the app never talks to the internet
-import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, powerMonitor, screen, session, shell } from 'electron'
 import { join } from 'node:path'
+import { copyFileSync, existsSync, renameSync } from 'node:fs'
 import Store from 'electron-store'
 import { BASE_H, BASE_W, DEFAULT_SETTINGS, type Settings } from './shared/types'
 import { restartInput, startInput, stopInput } from './inputHook'
@@ -14,10 +15,38 @@ import { deletePack, importFolder, importZip, readPack } from './soundPacks'
 import { MediaWatcher } from './mediaWatcher'
 import { clearMeowFiles, importMeowFiles, readMeow } from './meows'
 import { MEOW_STYLES, type MediaKind } from './shared/types'
+import { EventBus } from './core/eventBus'
+import type { AppEvents } from './core/events'
+import { Scheduler } from './core/scheduler'
+import { migrateSettings, SCHEMA_VERSION } from './core/migrate'
+import { clampFocusSettings, parseFocusCmd } from './core/ipc'
+import { FocusService } from './focusService'
 import trayIconPath from '../resources/tray.ico?asset'
 import appIconPath from '../resources/icon.png?asset'
 
-const store = new Store<Settings>({ defaults: DEFAULT_SETTINGS })
+// ── storage: backup, corruption recovery, versioned migration ──
+function openStore(): Store<Settings> {
+  const file = join(app.getPath('userData'), 'config.json')
+  try {
+    if (existsSync(file)) copyFileSync(file, join(app.getPath('userData'), 'config.backup.json')) // one backup per launch
+  } catch { /* backup is best-effort */ }
+  try {
+    return new Store<Settings>({ defaults: DEFAULT_SETTINGS })
+  } catch {
+    // unreadable / corrupted JSON: keep the broken file for inspection and start from defaults
+    try { renameSync(file, file + '.corrupt-' + Date.now()) } catch { /* ignore */ }
+    return new Store<Settings>({ defaults: DEFAULT_SETTINGS })
+  }
+}
+const store = openStore()
+{
+  const m = migrateSettings(store.store, DEFAULT_SETTINGS)
+  if (m.fromVersion < SCHEMA_VERSION || m.repaired.length) store.set(m.settings)
+}
+
+const bus = new EventBus<AppEvents>()
+const scheduler = new Scheduler()
+let focus: FocusService | null = null
 
 let pet: BrowserWindow | null = null
 let settingsWin: BrowserWindow | null = null
@@ -112,6 +141,8 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
   }
   if (out.behavior !== undefined && out.behavior !== 'monitor' && out.behavior !== 'cat') delete out.behavior
   if (out.volume !== undefined) out.volume = clamp(Number(out.volume) || 0, 0, 1)
+  clampFocusSettings(out as Record<string, unknown>)
+  delete out.schemaVersion
   for (const k of ['autoDetect', 'detectMusic', 'detectVideo', 'catVoice'] as const) {
     if (out[k] !== undefined) out[k] = !!out[k]
   }
@@ -128,6 +159,8 @@ function broadcast() {
 function applyPatch(raw: Partial<Settings>): Settings {
   const p = sanitize(raw)
   store.set(p)
+  if ('globalInput' in p) syncInput()
+  if ('quietOn' in p || 'dnd' in p || 'lang' in p || 'focusMin' in p) rebuildTrayMenu()
   if ('scale' in p) resizePet()
   if ('autoDetect' in p) syncMedia()
   if ('autoLaunch' in p) applyAutoLaunch()
@@ -310,7 +343,41 @@ function openSettings() {
   settingsWin.on('closed', () => { settingsWin = null })
 }
 
+let inputOn = false
+function syncInput() {
+  const want = store.get('globalInput')
+  if (want && !inputOn) {
+    inputOn = true
+    startInput({
+      key: (down, code) => sendPet('key', { t: down ? 1 : 0, c: code }),
+      mouse: (m) => {
+        if (m.t === 'up' && m.b === 1) stopDrag() // a window drag ends on the global mouse-up
+        sendPet('mouse', m)
+      }
+    })
+  } else if (!want && inputOn) { inputOn = false; stopInput() }
+}
+function sendPet(ch: string, payload: unknown) {
+  if (pet && !pet.isDestroyed() && pet.isVisible()) pet.webContents.send(ch, payload)
+}
+function sendAll(ch: string, payload: unknown) {
+  for (const w of [pet, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, payload)
+}
+
 // ───────────────────────── tray ─────────────────────────
+
+function focusMenu(L: Settings['lang']): Electron.MenuItemConstructorOptions[] {
+  const st = focus?.engine.state
+  const idle = !st || st.phase === 'idle'
+  const items: Electron.MenuItemConstructorOptions[] = []
+  if (idle) items.push({ label: t(L, 'tray_focus_start'), click: () => focus?.cmd({ t: 'start' }) })
+  else {
+    items.push(st.running ? { label: t(L, 'tray_focus_pause'), click: () => focus?.cmd({ t: 'pause' }) } : { label: t(L, 'tray_focus_resume'), click: () => focus?.cmd({ t: 'resume' }) })
+    items.push({ label: t(L, 'tray_focus_stop'), click: () => focus?.cmd({ t: 'stop' }) })
+  }
+  items.push({ label: t(L, 'tray_quick'), submenu: [5, 10, 15, 25, 30, 60].map((n) => ({ label: t(L, 'unit_min', { n }), click: () => focus?.cmd({ t: 'quick', minutes: n }) })) })
+  return items
+}
 
 function rebuildTrayMenu() {
   if (!tray) return
@@ -320,6 +387,10 @@ function rebuildTrayMenu() {
     Menu.buildFromTemplate([
       { label: pet?.isVisible() ? t(L, 'tray_hide') : t(L, 'tray_show'), click: toggleVisible },
       { label: t(L, 'tray_settings'), click: openSettings },
+      { type: 'separator' },
+      { type: 'separator' },
+      ...focusMenu(L),
+      { label: t(L, 'tray_dnd'), type: 'checkbox', checked: s.dnd, click: (i) => applyPatch({ dnd: i.checked }) },
       { type: 'separator' },
       { label: t(L, 'tray_lock'), type: 'checkbox', checked: s.locked, click: (i) => applyPatch({ locked: i.checked }) },
       { label: t(L, 'tray_privacy'), type: 'checkbox', checked: s.privacy, click: (i) => applyPatch({ privacy: i.checked }) },
@@ -355,19 +426,26 @@ if (!app.requestSingleInstanceLock()) {
     applyAutoLaunch()
     startPoll()
 
-    const send = (ch: string, payload: unknown) => {
-      if (pet && !pet.isDestroyed() && pet.isVisible()) pet.webContents.send(ch, payload)
-    }
-    startInput({
-      key: (down, code) => send('key', { t: down ? 1 : 0, c: code }),
-      mouse: (m) => {
-        if (m.t === 'up' && m.b === 1) stopDrag() // a window drag ends on the global mouse-up
-        send('mouse', m)
-      }
-    })
+    syncInput()
 
     // Refresh the native hooks every 30 s: if Windows dropped them, keys start arriving again.
-    setInterval(() => { if (pet && !pet.isDestroyed()) restartInput() }, 30000)
+    setInterval(() => { if (pet && !pet.isDestroyed() && inputOn) restartInput() }, 30000)
+
+    // focus engine + system events
+    focus = new FocusService(bus, scheduler, () => store.store, sendAll)
+    for (const ev of ['focus:started', 'focus:paused', 'focus:resumed', 'focus:break-started', 'focus:stopped', 'focus:completed'] as const) bus.on(ev, () => rebuildTrayMenu())
+    rebuildTrayMenu()
+    let suspendedAt = 0
+    powerMonitor.on('suspend', () => { suspendedAt = Date.now(); bus.emit('system:suspend', {}) })
+    powerMonitor.on('resume', () => { bus.emit('system:resume', { sleptMs: suspendedAt ? Date.now() - suspendedAt : 0 }); scheduler.resync() }) // timers that came due during sleep run now
+    powerMonitor.on('lock-screen', () => bus.emit('system:lock', {}))
+    powerMonitor.on('unlock-screen', () => bus.emit('system:unlock', {}))
+    ipcMain.handle('focus:get', () => focus?.view())
+    ipcMain.handle('focus:cmd', (_e, raw: unknown) => {
+      const c = parseFocusCmd(raw)
+      return c && focus ? focus.cmd(c) : focus?.view()
+    })
+    ipcMain.handle('focus:clear', () => focus?.clearHistory())
 
     ipcMain.handle('settings:get', () => store.store)
     ipcMain.handle('settings:set', (_e, patch: Partial<Settings>) => {
@@ -439,5 +517,6 @@ if (!app.requestSingleInstanceLock()) {
     stopInput()
     stopPoll()
     mediaWatcher.stop()
+    scheduler.dispose()
   })
 }

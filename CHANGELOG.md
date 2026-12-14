@@ -4,6 +4,24 @@ All notable changes to LittleCat are listed here. Each `## [x.y.z]` section beco
 
 How it works: `npm run build` (and `build:keep`) adds an automatic section for the current version from the git commits since the last tag, unless you already wrote that section by hand. Put notes for unreleased work under `## [Unreleased]` and they are moved into the next version.
 
+## [1.1.0] - 2026-12-14
+
+### Added
+- **Focus timer** (Settings → Focus & timers, tray menu): Pomodoro cycles (focus / short break / long break, configurable lengths and sessions before the long break), start / pause / resume / stop / skip / restart, automatic or manual transition between phases, a chime, and a countdown shown next to the cat. A running session survives an app restart, and the timer stays exact through Windows sleep because it is based on timestamps.
+- **Quick timer**: 5 / 10 / 15 / 25 / 30 / 60 minutes or a custom duration, from Settings or the tray menu.
+- **Statistics**: today, last 7 days (bar chart), completed and interrupted sessions, average session, day streak. Stored only on this PC (`activity.json`); "Clear history" button.
+- **Notifications**: desktop notification when a phase ends, with quiet hours, Do Not Disturb (also in the tray), per-category switches and cooldowns. Notifications are silent and never take focus.
+- **Companion engine**: mood (happy, sleepy, curious, playful, relaxed, annoyed, excited) and energy that change gradually, 5 personalities (Lazy, Playful, Curious, Professional, Chaotic) that really change which activities the cat chooses and how often, time-of-day behaviour (can be switched off), anti-repeat and cooldowns. During focus the cat works quietly; it celebrates when a session is completed.
+- **New cat activities** (Real-cat mode): yawning, stretching, looking around (besides yarn, licking, scratching).
+- **Speech bubbles** (switchable): short localized messages, never more than one per 90 s except timer messages.
+- **Global keyboard & mouse monitoring switch** (Settings → Privacy): turn it off and the cat stops reacting to typing/clicks; timers and everything else keep working.
+- Core architecture: typed event bus, central timestamp-based scheduler (handles sleep/resume), validated IPC for focus commands.
+- Settings are now versioned (`schemaVersion`): automatic migration, a backup of the config is made at every launch (`config.backup.json`), a corrupted config is set aside and defaults are restored. Existing settings and custom coats are kept.
+- 37 unit tests (`npm test`).
+
+### Not included yet
+- Cat room, accessories/character studio, achievements, seasonal events, onboarding, reminders and an update mechanism are planned for later releases.
+
 ## [1.0.4] - 2026-12-10
 
 ### Added

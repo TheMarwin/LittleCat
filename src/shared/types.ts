@@ -56,6 +56,25 @@ export interface Settings {
   meowStyle: string           // builtin id (see MEOW_STYLES) or "custom" (your own imported files)
   meowFreq: number            // 0 = rarely, 1 = normal, 2 = often
   customMeows: MeowInfo[]     // meow sound files imported by the user
+  schemaVersion: number       // settings schema (see core/migrate.ts)
+  globalInput: boolean        // listen to global keyboard/mouse (off = the cat no longer reacts to typing; nothing else is affected)
+  focusMin: number            // Pomodoro: focus length
+  shortMin: number
+  longMin: number
+  focusRounds: number         // focus sessions before a long break
+  focusAutoNext: boolean      // start the next phase automatically
+  focusSound: boolean         // chime when a phase ends
+  focusBadge: boolean         // show the countdown next to the cat
+  notifOn: boolean            // desktop notifications
+  notifFocus: boolean
+  notifCompanion: boolean
+  quietOn: boolean            // quiet hours: no notifications and no chimes
+  quietStart: number          // minutes after midnight
+  quietEnd: number
+  dnd: boolean                // Do Not Disturb
+  dialogue: boolean           // short speech bubbles
+  personality: string         // lazy | playful | curious | professional | chaotic
+  timeBased: boolean          // behaviour follows the time of day
   lang: Lang
   autoLaunch: boolean
   position: { x: number; y: number } | null
@@ -118,6 +137,25 @@ export const DEFAULT_SETTINGS: Settings = {
   meowStyle: 'classic',
   meowFreq: 1,
   customMeows: [],
+  schemaVersion: 2,
+  globalInput: true,
+  focusMin: 25,
+  shortMin: 5,
+  longMin: 15,
+  focusRounds: 4,
+  focusAutoNext: true,
+  focusSound: true,
+  focusBadge: true,
+  notifOn: true,
+  notifFocus: true,
+  notifCompanion: true,
+  quietOn: false,
+  quietStart: 1320,
+  quietEnd: 480,
+  dnd: false,
+  dialogue: true,
+  personality: 'playful',
+  timeBased: true,
   lang: 'en',
   autoLaunch: false,
   position: null
@@ -144,6 +182,24 @@ export interface MeowInfo { id: string; name: string }
 export type MediaKind = 'none' | 'music' | 'video'
 export const MEOW_STYLES = ['classic', 'kitten', 'deep', 'sleepy', 'mrrp', 'demand'] as const
 
+// ── focus (Pomodoro / quick timer) ──
+export interface FocusView {
+  phase: 'idle' | 'focus' | 'short' | 'long'
+  kind: 'pomodoro' | 'quick'
+  running: boolean
+  endsAt: number       // when running
+  remainingMs: number  // when paused
+  totalMs: number
+  round: number
+  rounds: number
+  stats: { todayMs: number; weekMs: number; completed: number; interrupted: number; avgMs: number; streakDays: number; perDay: Array<{ day: string; ms: number }> }
+}
+export type FocusCmd =
+  | { t: 'start' } | { t: 'quick'; minutes: number }
+  | { t: 'pause' } | { t: 'resume' } | { t: 'stop' } | { t: 'skip' } | { t: 'reset' }
+/** Sent by main when something happened that deserves a speech bubble and/or a chime. */
+export interface CompanionMsg { kind: 'focus-done' | 'break-done'; bubble: boolean; chime: boolean }
+
 export interface SoundPackData { config: Record<string, unknown>; files: Record<string, Uint8Array> }
 
 export interface PetApi {
@@ -169,6 +225,11 @@ export interface PetApi {
   importMeows(): Promise<{ ok: boolean; error?: string; count?: number }>
   clearMeows(): Promise<void>
   getMeow(id: string): Promise<Uint8Array | null>
+  getFocus(): Promise<FocusView>
+  focusCmd(cmd: FocusCmd): Promise<FocusView>
+  onFocus(cb: (v: FocusView) => void): void
+  onSay(cb: (m: CompanionMsg) => void): void
+  clearFocusHistory(): Promise<void>
   healClicks(): void
   quit(): void
 }

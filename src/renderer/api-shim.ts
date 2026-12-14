@@ -1,6 +1,6 @@
 // Browser-only fallback so the renderer can be previewed with `npm run web-demo` (and tested
 // headlessly). In the real app `window.api` comes from the preload script and this is never used.
-import { DEFAULT_SETTINGS, type Settings } from '../shared/types'
+import { DEFAULT_SETTINGS, type CompanionMsg, type FocusCmd, type FocusView, type Settings } from '../shared/types'
 import { codeForId } from '../shared/keymap'
 
 const DOM_TO_ID: Record<string, string> = {
@@ -15,9 +15,23 @@ export function installShim() {
   let settings: Settings = { ...DEFAULT_SETTINGS }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { /* ignore */ }
   const ch = 'BroadcastChannel' in window ? new BroadcastChannel('littlecat-demo') : null
-  const L = { settings: [] as ((s: Settings) => void)[], key: [] as ((m: never) => void)[], mouse: [] as ((m: never) => void)[], cursor: [] as ((m: never) => void)[], media: [] as ((m: never) => void)[] }
+  const L = { settings: [] as ((s: Settings) => void)[], key: [] as ((m: never) => void)[], mouse: [] as ((m: never) => void)[], cursor: [] as ((m: never) => void)[], media: [] as ((m: never) => void)[], focus: [] as ((v: FocusView) => void)[], say: [] as ((m: CompanionMsg) => void)[] }
   const emit = (k: 'key' | 'mouse' | 'cursor' | 'media', m: unknown) => (L[k] as ((m: unknown) => void)[]).forEach((cb) => cb(m))
   ch?.addEventListener('message', (e) => { settings = e.data; L.settings.forEach((cb) => cb(settings)) })
+
+  // tiny in-browser stand-in for the focus engine (demo / tests only)
+  const fv: FocusView = { phase: 'idle', kind: 'pomodoro', running: false, endsAt: 0, remainingMs: 0, totalMs: 0, round: 0, rounds: 4, stats: { todayMs: 0, weekMs: 0, completed: 0, interrupted: 0, avgMs: 0, streakDays: 0, perDay: [] } }
+  const pushFocus = () => L.focus.forEach((cb) => cb({ ...fv }))
+  const demoCmd = (c: FocusCmd) => {
+    const MIN = 60000
+    if (c.t === 'start' || c.t === 'quick') { const total = (c.t === 'quick' ? c.minutes : settings.focusMin) * MIN; Object.assign(fv, { phase: 'focus', kind: c.t === 'quick' ? 'quick' : 'pomodoro', running: true, totalMs: total, remainingMs: total, endsAt: Date.now() + total }) }
+    else if (c.t === 'pause') Object.assign(fv, { running: false, remainingMs: Math.max(0, fv.endsAt - Date.now()) })
+    else if (c.t === 'resume') Object.assign(fv, { running: true, endsAt: Date.now() + fv.remainingMs })
+    else if (c.t === 'stop') Object.assign(fv, { phase: 'idle', running: false })
+    else if (c.t === 'skip') Object.assign(fv, { phase: fv.phase === 'focus' ? 'short' : 'focus', running: true, totalMs: 5 * MIN, endsAt: Date.now() + 5 * MIN })
+    pushFocus()
+    return { ...fv }
+  }
 
   window.api = {
     getSettings: async () => settings,
@@ -42,6 +56,11 @@ export function installShim() {
     deleteSoundPack: async () => {},
     getSoundPack: async () => null,
     getVersion: async () => 'dev',
+    getFocus: async () => ({ ...fv }),
+    focusCmd: async (c) => demoCmd(c),
+    onFocus: (cb) => { L.focus.push(cb) },
+    onSay: (cb) => { L.say.push(cb) },
+    clearFocusHistory: async () => {},
     healClicks: () => {},
     onMedia: (cb) => { L.media.push(cb as never) },
     getMedia: async () => 'none',
@@ -58,6 +77,7 @@ export function installShim() {
   window.addEventListener('keyup', (e) => { const c = codeForId(idOf(e)); if (c) emit('key', { t: 0, c }) })
   window.addEventListener('mousemove', (e) => emit('cursor', { x: e.clientX, y: e.clientY }))
   ;(window as unknown as { __media: (m: string) => void }).__media = (m) => emit('media', m)
+  ;(window as unknown as { __say: (m: CompanionMsg) => void }).__say = (m) => L.say.forEach((cb) => cb(m))
   window.addEventListener('mousedown', (e) => emit('mouse', { t: 'down', b: e.button + 1 }))
   window.addEventListener('mouseup', (e) => emit('mouse', { t: 'up', b: e.button + 1 }))
   window.addEventListener('wheel', (e) => emit('mouse', { t: 'wheel', d: Math.sign(e.deltaY) || 1 }), { passive: true })

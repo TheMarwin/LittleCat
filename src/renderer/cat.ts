@@ -16,7 +16,7 @@ import { luma, shade } from './colors'
 type Arm = 'L' | 'R' // viewer's left / right. Viewer-left = the cat's RIGHT paw (the mouse paw).
 export type CatState = 'awake' | 'zone' | 'sleep'
 export type Behavior = 'monitor' | 'cat'
-type ActKind = 'lick' | 'scratch' | 'yarn'
+type ActKind = 'lick' | 'scratch' | 'yarn' | 'yawn' | 'stretch' | 'lookAround'
 interface Act { kind: ActKind; t: number; dur: number; arm: Arm; marks: number }
 interface PawCmd { x: number; y: number; press: number; scale?: number }
 interface ActOut { paw: Partial<Record<Arm, PawCmd>>; closure: number; roll: number; faceY: number; look: { x: number; y: number } | null; tongue: boolean; wide: number; mouth: number }
@@ -27,6 +27,10 @@ export interface CatHooks {
   state(s: CatState): void
   /** the cat wants to make an angry noise (tail grabbed) */
   voice(ev: 'yowl' | 'hiss' | 'growl' | 'growlStop'): void
+  /** the companion engine chooses the next autonomous activity (null = let the cat pick) */
+  pickAct?(): ActKind | null
+  /** multiplier for how soon the cat does something on its own (<1 = sooner) */
+  actDelay?(): number
 }
 
 // ── geometry (viewBox 420 × 440) ──
@@ -35,6 +39,7 @@ const PIVOT = { x: 210, y: 347 }
 const HEAD_C = { x: 210, y: 112 }
 const SHOULDER: Record<Arm, { x: number; y: number }> = { L: { x: 193, y: 214 }, R: { x: 227, y: 214 } }
 const REST: Record<Arm, { x: number; y: number }> = { L: { x: 185, y: 342 }, R: { x: 235, y: 342 } }
+const restOfArm = (a: Arm) => REST[a]
 const EYE_X = [172, 248]
 const EYE_Y = 107
 const EYE_R = 21
@@ -291,6 +296,10 @@ export class Cat {
   private angryK = 0
   private angerAcc = 0
   private say = { t: 0, dur: 0 }
+  private focusing = false
+  private celT = 0
+  private moodName = 'relaxed'
+  private stretchAmt = 0
 
   constructor(host: HTMLElement, private input: InputTracker, private privacy: PrivacyGuard, private hooks: CatHooks) {
     host.innerHTML = TEMPLATE
@@ -377,6 +386,15 @@ export class Cat {
     if (m === 'video') this.eatNextAt = performance.now() + 3500
     if (m !== 'video') this.eat = null
   }
+
+  /** A focus session is running: the cat works quietly (no autonomous play). */
+  setFocus(on: boolean) { this.focusing = on }
+
+  /** The cat's mood (from the companion engine) tints expressions and the tail. */
+  setMood(m: string) { this.moodName = m }
+
+  /** Little celebration (hearts + happy eyes + bounce) when a focus session is completed. */
+  celebrate() { if (this.state !== 'sleep') this.celT = 2.4 }
 
   /** The user grabs (or lets go of) the tail. */
   grabTail(on: boolean) {
@@ -563,6 +581,7 @@ export class Cat {
     // ── cat-mode behaviours: swat at the cursor, play with yarn, lick, scratch ──
     const out: ActOut = { paw: {}, closure: 0, roll: 0, faceY: 0, look: null, tongue: false, wide: 0, mouth: 0 }
     this.swatOn = false
+    this.stretchAmt = 0
     if (this.mode === 'cat' && !asleep) {
       const near = !!cur && Math.hypot(cur.x - 210, cur.y - 250) < 230
       if (near) this.lastInteract = now // the cursor coming close counts as attention
@@ -639,7 +658,7 @@ export class Cat {
     const wideT = clamp((speed - 1400) / 2600, 0, 1) * 0.13 + (nearCursor ? 0.07 : 0) + (this.wakeT > 0 ? 0.2 : 0) + out.wide
     this.wide = damp(this.wide, wideT, 16, dt)
     const closure = Math.max(this.baseClosure, blinkClose)
-    const showHappy = patting
+    const showHappy = patting || this.celT > 0
     const showSleepLine = !showHappy && closure > 0.86
     const sy = clamp(1 - closure, 0.04, 1) * (1 + this.wide)
     const sx = 1 + this.wide * 0.55
@@ -736,7 +755,7 @@ export class Cat {
     const wakeStretch = this.wakeT > 0 ? 0.06 * Math.sin((Math.PI * this.wakeT) / 0.3) : 0
     this.lean = damp(this.lean, clamp(leanT, -8.5, 8.5) + (asleep ? 2 : 0), 13, dt)
     this.shiftX = this.lean * 0.7
-    const sY = 1 + breath * amp + clamp(reach, 0, 1) * 0.035 + wakeStretch + (typing ? 0.008 : 0)
+    const sY = 1 + breath * amp + clamp(reach, 0, 1) * 0.035 + wakeStretch + (typing ? 0.008 : 0) + this.stretchAmt + (this.celT > 0 ? 0.03 * Math.sin(this.t * 16) * Math.min(1, this.celT) : 0)
 
     const rot = (this.lean * Math.PI) / 180
     const cs = Math.cos(rot), sn = Math.sin(rot)
@@ -799,7 +818,8 @@ export class Cat {
 
     // ── tail ──
     const ang = this.angryK
-    const wag = patting ? 5.2 : ang > 0.2 ? 7 : this.swatOn ? 3.2 : asleep ? 0.3 : 0.5
+    const moodWag = this.moodName === 'excited' ? 2.4 : this.moodName === 'playful' ? 1.4 : this.moodName === 'annoyed' ? 3 : this.moodName === 'sleepy' ? 0.3 : 0.5
+    const wag = patting || this.celT > 0 ? 5.2 : ang > 0.2 ? 7 : this.swatOn ? 3.2 : asleep ? 0.3 : moodWag
     const wagAmp = patting ? 2.6 : ang > 0.2 ? 3.4 : this.swatOn ? 1.8 : asleep ? 0.45 : 1
     this.tailPhase += dt * Math.PI * 2 * wag
     const a = Math.sin(this.tailPhase) * wagAmp
@@ -853,9 +873,9 @@ export class Cat {
 
   private startAct() {
     const kinds = (['yarn', 'lick', 'scratch'] as ActKind[]).filter((k) => k !== this.lastActKind)
-    const kind = kinds[(Math.random() * kinds.length) | 0]
+    const kind = this.hooks.pickAct?.() ?? kinds[(Math.random() * kinds.length) | 0]
     this.lastActKind = kind
-    this.act = { kind, t: 0, dur: kind === 'yarn' ? 7.5 : kind === 'lick' ? 3.6 : 3, arm: Math.random() < 0.5 ? 'L' : 'R', marks: 0 }
+    this.act = { kind, t: 0, dur: kind === 'yarn' ? 7.5 : kind === 'lick' ? 3.6 : kind === 'yawn' ? 2.6 : kind === 'stretch' ? 2.6 : kind === 'lookAround' ? 4.2 : 3, arm: Math.random() < 0.5 ? 'L' : 'R', marks: 0 }
     if (kind === 'yarn') {
       const left = Math.random() < 0.5
       this.ball = { x: left ? 32 : 388, y: 414, vx: left ? 200 : -200, vy: 0, op: 0.01, rot: 0, cd: 0.7, cd0: 1 }
@@ -890,7 +910,7 @@ export class Cat {
     const bored = now - this.lastInteract
     if (this.act && (bored < 1200 || patting)) this.endAct()
     if (!this.act) {
-      if (bored > 15000 && now >= this.nextActAt && !patting && !this.eat && !this.angry) this.startAct()
+      if (bored > 15000 * (this.hooks.actDelay?.() ?? 1) && now >= this.nextActAt && !patting && !this.eat && !this.angry && !this.focusing) this.startAct()
       if (!this.act) return
     }
     const a = this.act
@@ -905,6 +925,21 @@ export class Cat {
       out.faceY = 5 * env
       out.closure = 0.95 * env
       out.tongue = w > 0.15 && env > 0.6
+    } else if (a.kind === 'yawn') {
+      const k = Math.sin(Math.PI * clamp(a.t / a.dur, 0, 1))
+      out.mouth = Math.max(out.mouth, 1.0 * Math.pow(k, 0.7))
+      out.closure = Math.max(out.closure, 0.85 * k)
+      out.faceY -= 4 * k
+      out.roll -= 3 * k
+    } else if (a.kind === 'stretch') {
+      const k = Math.sin(Math.PI * clamp(a.t / a.dur, 0, 1))
+      this.stretchAmt = 0.07 * k
+      out.faceY -= 5 * k
+      out.closure = Math.max(out.closure, 0.7 * k)
+      for (const arm of ['L', 'R'] as Arm[]) out.paw[arm] = { x: restOfArm(arm).x + (arm === 'L' ? -26 : 26) * k, y: 376 + 8 * k, press: 0, scale: 1 + 0.15 * k }
+    } else if (a.kind === 'lookAround') {
+      out.look = { x: 210 + Math.sin(a.t * 1.7) * 210, y: hw.y + 30 + Math.cos(a.t * 1.1) * 60 }
+      out.wide = 0.06
     } else if (a.kind === 'scratch') {
       const L = a.arm === 'L'
       const A = L ? { x: 118, y: 168 } : { x: 302, y: 168 }
@@ -939,7 +974,7 @@ export class Cat {
         }
       }
     }
-    if (a.t >= a.dur) { this.endAct(); this.nextActAt = now + rand(5000, 11000) }
+    if (a.t >= a.dur) { this.endAct(); this.nextActAt = now + rand(5000, 11000) * (this.hooks.actDelay?.() ?? 1) }
   }
 
   /** Headphones (music), popcorn (video), tail anger and meow mouth. Fills `out` with extra poses. */
@@ -961,6 +996,18 @@ export class Cat {
       if (this.tailHeld) { this.angerAcc += dt; if (this.angerAcc > 0.7) { this.angerAcc = 0; this.particles.anger(hw.x + 52, hw.y - 52) } }
     } else this.angerAcc = 0.5
 
+    // ── celebration after a finished focus session ──
+    if (this.celT > 0) {
+      this.celT = Math.max(0, this.celT - dt)
+      out.faceY -= 2
+      this.angerAcc = 0.5
+      this.noteAcc += dt
+      if (this.noteAcc > 0.28) { this.noteAcc = 0; this.particles.heart(hw.x + rand(-40, 40), hw.y - rand(40, 64)) }
+    }
+    // ── mood tint ──
+    if (!asleep && this.moodName === 'sleepy') out.closure = Math.max(out.closure, 0.3)
+    if (this.moodName === 'annoyed' && ak < 0.05 && !asleep) { this.$.brows.style.display = ''; this.$.brows.style.opacity = '0.55' }
+
     // ── meow mouth ──
     if (this.say.dur > 0) {
       this.say.t += dt
@@ -974,6 +1021,8 @@ export class Cat {
         out.wide += 0.05 * env
       }
     }
+
+    if (this.focusing && !asleep) out.closure = Math.max(out.closure, 0.18)
 
     // ── headphones: music is playing ──
     this.phonesK = damp(this.phonesK, this.media === 'music' && !asleep ? 1 : 0, 7, dt)

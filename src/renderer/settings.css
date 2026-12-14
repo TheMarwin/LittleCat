@@ -24,3 +24,13 @@ button.btn.ghost { background:#2a2d35; color:var(--fg); border:1px solid var(--l
 .note { background:#1d2a1c; border:1px solid #2f4a2c; border-radius:10px; padding:10px 12px; color:#cfe9c9; font-size:13px; }
 .val { width:42px; text-align:end; color:var(--mute); direction:ltr; font-variant-numeric:tabular-nums; }
 select { background:#2a2d35; color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; max-width:230px; flex:1; }
+
+.fbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.fbtns [data-f] { display: none; }
+.fbtns[data-state="idle"] [data-f="start"], .fbtns[data-state="running"] [data-f="pause"], .fbtns[data-state="paused"] [data-f="resume"],
+.fbtns:not([data-state="idle"]) [data-f="skip"], .fbtns:not([data-state="idle"]) [data-f="reset"], .fbtns:not([data-state="idle"]) [data-f="stop"] { display: inline-block; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+.stat { background: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.stat b { font-size: 15px; } .stat span { font-size: 11px; opacity: 0.65; }
+input[type="time"], input[type="number"] { background: #23242b; color: inherit; border: 1px solid #3a3b44; border-radius: 8px; padding: 5px 8px; }
+.val { white-space: nowrap; min-width: 56px; text-align: end; }

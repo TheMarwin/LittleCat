@@ -1,7 +1,10 @@
 // Pet window entry: wires settings, input, audio and the cat together, runs the render loop and
 // handles the "click-through except on the cat" behaviour.
 import './style.css'
-import { BASE_W, resolveCoat, type MediaKind, type Settings } from '../shared/types'
+import { BASE_W, resolveCoat, type FocusView, type MediaKind, type Settings } from '../shared/types'
+import { Companion, type Context, type Personality } from '../core/companion'
+import { EventBus } from '../core/eventBus'
+import type { AppEvents } from '../core/events'
 import { installShim } from './api-shim'
 import { Cat } from './cat'
 import { InputTracker } from './input'
@@ -33,6 +36,8 @@ const input = new InputTracker(api, {
 const cat = new Cat(stage, input, privacy, {
   purr: (on) => (on ? sfx.startPurr(settings.volume) : sfx.stopPurr()),
   state: (s) => api.reportSleeping(s === 'sleep'),
+  pickAct: () => companion.pick(ctxNow()),
+  actDelay: () => companion.delayScale(ctxNow()),
   voice: (ev) => {
     if (!settings?.catVoice) return
     const v = settings.volume
@@ -43,11 +48,83 @@ const cat = new Cat(stage, input, privacy, {
   }
 })
 
+// ── companion engine: mood, energy, personality (pure logic in core/companion.ts) ──
+const bus = new EventBus<AppEvents>()
+const companion = new Companion(bus)
+let focusView: FocusView | null = null
+let lastInteractAt = performance.now()
+function ctxNow(): Context {
+  const f = focusView
+  return {
+    focus: f && f.phase === 'focus' && f.running ? 'focus' : f && f.phase !== 'idle' && f.phase !== 'focus' ? 'break' : 'none',
+    media: mediaNow,
+    userIdleMs: input.idleMs(performance.now()),
+    hour: new Date().getHours(),
+    sinceInteractionMs: performance.now() - lastInteractAt,
+    asleep: cat.state === 'sleep'
+  }
+}
+bus.on('companion:mood-changed', (e) => cat.setMood(e.mood))
+setInterval(() => {
+  if (!settings || !visible) return
+  companion.update(1, ctxNow())
+  cat.setMood(companion.state.mood)
+  setMoodState(companion.state.mood, companion.state.energy)
+}, 1000)
+let moodNow = { mood: 'relaxed', energy: 0.8 }
+function setMoodState(mood: string, energy: number) { moodNow = { mood, energy } }
+;(window as unknown as { __mood?: () => typeof moodNow }).__mood = () => moodNow
+
+// ── speech bubble, focus countdown and chime ──
+const bubbleEl = document.getElementById('bubble') as HTMLElement
+const badgeEl = document.getElementById('focusBadge') as HTMLElement
+let bubbleTimer = 0
+let lastBubbleAt = 0
+function say(key: Parameters<typeof t>[1], force = false) {
+  const now = performance.now()
+  if (!settings?.dialogue || (!force && now - lastBubbleAt < 90000)) return // never chatty: at most one every 90 s unless it's about the timer
+  lastBubbleAt = now
+  bubbleEl.textContent = t(settings.lang, key)
+  bubbleEl.classList.add('on')
+  clearTimeout(bubbleTimer)
+  bubbleTimer = window.setTimeout(() => bubbleEl.classList.remove('on'), 5000)
+}
+const fmt = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
+function drawBadge() {
+  const f = focusView
+  if (!f || f.phase === 'idle' || !settings?.focusBadge) { badgeEl.classList.remove('on', 'paused'); return }
+  const rem = f.running ? f.endsAt - Date.now() : f.remainingMs
+  badgeEl.textContent = `${f.phase === 'focus' ? '🍅' : '☕'} ${fmt(rem)}`
+  badgeEl.classList.toggle('on', f.running)
+  badgeEl.classList.toggle('paused', !f.running)
+}
+setInterval(drawBadge, 500)
+function applyFocus(v: FocusView) {
+  const prev = focusView
+  focusView = v
+  cat.setFocus(v.phase === 'focus' && v.running)
+  if (prev && prev.phase === 'focus' && v.phase !== 'focus' && v.phase !== 'idle') cat.celebrate()
+  drawBadge()
+}
+api.onFocus(applyFocus)
+void api.getFocus().then(applyFocus)
+api.onSay((m) => {
+  if (m.chime && settings) sfx.chime(Math.max(0.35, settings.volume))
+  if (m.bubble) say(m.kind === 'focus-done' ? 'say_focus_done' : 'say_break_done', true)
+})
+// a tired cat sometimes says so (rarely, and only when speech bubbles are on)
+setInterval(() => { if (!settings || !visible || cat.state === 'sleep') return
+  if (companion.state.energy < 0.3) say('say_tired')
+  else if (settings.behavior === 'cat' && performance.now() - lastInteractAt > 20 * 60000) say('say_attention')
+}, 120000)
+
 // ── auto-detected activity (music → headphones, video → popcorn) ──
 let rawMedia: MediaKind = 'none'
+let mediaNow: MediaKind = 'none'
 function pushMedia() {
   const s = settings
   const m: MediaKind = !s || !s.autoDetect ? 'none' : rawMedia === 'music' && s.detectMusic ? 'music' : rawMedia === 'video' && s.detectVideo ? 'video' : 'none'
+  mediaNow = m
   cat.setMedia(m)
 }
 api.onMedia((m) => { rawMedia = m; pushMedia() })
@@ -79,6 +156,8 @@ function applySettings(s: Settings) {
   sfx.setRandom(s.packRandom)
   sfx.setCustomMeows(s.customMeows.map((m) => m.id), (id) => api.getMeow(id))
   void sfx.setProfile(s.soundProfile, api)
+  companion.setPersonality(s.personality as Personality)
+  companion.setTimeBased(s.timeBased)
   cat.setOptions({ followMouse: s.followMouse, purrOn: s.purrOn, behavior: s.behavior, sleepMouseMin: s.catSleepMouseMin, sleepPlayMin: s.catSleepPlayMin })
   privacy.update(s)
   pushMedia()
@@ -153,6 +232,8 @@ window.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return
   const k = hitKind(e.target)
   if (k === 'head' || k === 'body') cat.poke()
+  if (k === 'head' || k === 'body' || k === 'tail') { lastInteractAt = performance.now(); companion.interact(k === 'head' ? 'pet' : k === 'tail' ? 'tail' : 'poke') }
+  if (k === 'head' && Math.random() < 0.12) say('say_pet')
   if (k === 'tail') { tailGrab = true; cat.grabTail(true) }
   else if (k === 'head') { patHeld = true; lastPat = performance.now(); cat.pat(headDir(e)) }
   else if (k === 'body') {

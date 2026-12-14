@@ -45,3 +45,11 @@ body.hovering #lockBtn { opacity: 0.55; }
 body.locked #lockBtn { opacity: 0.6; }
 #lockBtn:hover { opacity: 1 !important; }
 body:not(.locked) #lockShackle { d: path("M8 11V8a4 4 0 0 1 7.5-2"); }
+
+/* focus countdown + speech bubble (never intercept the mouse) */
+#focusBadge, #bubble { position: fixed; pointer-events: none; font: 600 12px 'Segoe UI', Arial, sans-serif; color: #fff; background: rgba(20, 20, 24, 0.78); border-radius: 999px; padding: 3px 10px; opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
+#focusBadge { left: 6px; top: 6px; font-variant-numeric: tabular-nums; }
+#focusBadge.on { opacity: 0.92; }
+#focusBadge.paused { opacity: 0.55; }
+#bubble { left: 50%; top: 4px; transform: translateX(-50%); white-space: normal; max-width: 86%; text-align: center; border-radius: 14px; padding: 6px 12px; background: rgba(255, 255, 255, 0.95); color: #1d1d22; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
+#bubble.on { opacity: 1; }

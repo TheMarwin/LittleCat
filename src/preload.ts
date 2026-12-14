@@ -25,6 +25,11 @@ const api: PetApi = {
   importMeows: () => ipcRenderer.invoke('meow:import'),
   clearMeows: () => ipcRenderer.invoke('meow:clear'),
   getMeow: (id) => ipcRenderer.invoke('meow:get', id),
+  getFocus: () => ipcRenderer.invoke('focus:get'),
+  focusCmd: (cmd) => ipcRenderer.invoke('focus:cmd', cmd),
+  onFocus: (cb) => { ipcRenderer.on('focus', (_e, v) => cb(v)) },
+  onSay: (cb) => { ipcRenderer.on('say', (_e, m) => cb(m)) },
+  clearFocusHistory: () => ipcRenderer.invoke('focus:clear'),
   healClicks: () => ipcRenderer.send('pet:heal'),
   quit: () => ipcRenderer.send('app:quit')
 }
