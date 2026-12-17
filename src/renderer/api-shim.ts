@@ -1,6 +1,6 @@
 // Browser-only fallback so the renderer can be previewed with `npm run web-demo` (and tested
 // headlessly). In the real app `window.api` comes from the preload script and this is never used.
-import { DEFAULT_SETTINGS, type CompanionMsg, type FocusCmd, type FocusView, type Settings } from '../shared/types'
+import { DEFAULT_SETTINGS, type CompanionMsg, type FocusCmd, type FocusView, type RemindCmd, type RemindersView, type Settings } from '../shared/types'
 import { codeForId } from '../shared/keymap'
 
 const DOM_TO_ID: Record<string, string> = {
@@ -15,7 +15,7 @@ export function installShim() {
   let settings: Settings = { ...DEFAULT_SETTINGS }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem(KEY) || '{}') } } catch { /* ignore */ }
   const ch = 'BroadcastChannel' in window ? new BroadcastChannel('littlecat-demo') : null
-  const L = { settings: [] as ((s: Settings) => void)[], key: [] as ((m: never) => void)[], mouse: [] as ((m: never) => void)[], cursor: [] as ((m: never) => void)[], media: [] as ((m: never) => void)[], focus: [] as ((v: FocusView) => void)[], say: [] as ((m: CompanionMsg) => void)[] }
+  const L = { settings: [] as ((s: Settings) => void)[], key: [] as ((m: never) => void)[], mouse: [] as ((m: never) => void)[], cursor: [] as ((m: never) => void)[], media: [] as ((m: never) => void)[], focus: [] as ((v: FocusView) => void)[], rem: [] as ((v: RemindersView) => void)[], say: [] as ((m: CompanionMsg) => void)[] }
   const emit = (k: 'key' | 'mouse' | 'cursor' | 'media', m: unknown) => (L[k] as ((m: unknown) => void)[]).forEach((cb) => cb(m))
   ch?.addEventListener('message', (e) => { settings = e.data; L.settings.forEach((cb) => cb(settings)) })
 
@@ -32,6 +32,17 @@ export function installShim() {
     pushFocus()
     return { ...fv }
   }
+
+  const rvDemo: RemindersView = { items: [], alert: null }
+  const demoRemind = (c: RemindCmd) => {
+    if (c.t === 'add') rvDemo.items.push({ id: String(Date.now()), title: c.title, at: c.at, repeat: c.repeat })
+    else if (c.t === 'remove') rvDemo.items = rvDemo.items.filter((r) => r.id !== c.id)
+    else rvDemo.alert = null
+    rvDemo.items.sort((a, b) => a.at - b.at)
+    L.rem.forEach((cb) => cb({ ...rvDemo }))
+    return { ...rvDemo }
+  }
+  ;(window as unknown as { __alert: (a: RemindersView['alert']) => void }).__alert = (a) => { rvDemo.alert = a; L.rem.forEach((cb) => cb({ ...rvDemo })) }
 
   window.api = {
     getSettings: async () => settings,
@@ -56,6 +67,11 @@ export function installShim() {
     deleteSoundPack: async () => {},
     getSoundPack: async () => null,
     getVersion: async () => 'dev',
+    getReminders: async () => ({ ...rvDemo }),
+    remindCmd: async (c) => demoRemind(c),
+    onReminders: (cb) => { L.rem.push(cb) },
+    openQuick: () => { window.open('quick.html', '_blank', 'width=330,height=640') },
+    quickAction: () => {},
     getFocus: async () => ({ ...fv }),
     focusCmd: async (c) => demoCmd(c),
     onFocus: (cb) => { L.focus.push(cb) },

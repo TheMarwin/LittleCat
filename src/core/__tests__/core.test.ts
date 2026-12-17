@@ -152,3 +152,92 @@ describe('IPC validation', () => {
     expect(p).toEqual({ focusMin: 180, shortMin: 1, quietStart: 1439, dnd: true, focusRounds: 1 })
   })
 })
+
+import { ReminderEngine, nextOccurrence, type Reminder } from '../reminders'
+import { BreakTracker } from '../breaks'
+import { parseRemindCmd } from '../ipc'
+
+describe('ReminderEngine', () => {
+  function setup(initial: Reminder[] = []) {
+    const clock = new FakeClock(); const bus = new EventBus<AppEvents>(); const sched = new Scheduler(clock)
+    const fired: Array<{ title: string; missed: boolean }> = []; const saved: Reminder[][] = []
+    bus.on('reminder:triggered', (e) => fired.push({ title: e.title, missed: e.missed }))
+    const eng = new ReminderEngine(bus, sched, () => clock.now(), initial, (l) => saved.push(l))
+    return { clock, bus, sched, eng, fired, saved }
+  }
+  it('fires a one-off reminder at its time and removes it', () => {
+    const t = setup(); t.eng.add('Tea', t.clock.t + 5 * 60000)
+    t.clock.advance(5 * 60000 + 1)
+    expect(t.fired).toEqual([{ title: 'Tea', missed: false }]); expect(t.eng.all()).toHaveLength(0)
+  })
+  it('daily reminders continue with the next day; sleep never causes a burst', () => {
+    const t = setup(); t.eng.add('Stretch', t.clock.t + 60000, 'daily')
+    t.clock.jump(3 * 86400000); t.sched.resync()
+    expect(t.fired).toHaveLength(1)
+    const next = t.eng.all()[0].at
+    expect(next).toBeGreaterThan(t.clock.t); expect(next - t.clock.t).toBeLessThanOrEqual(86400000 + 3600000)
+  })
+  it('reminders missed while the app was closed fire once, flagged as missed', () => {
+    const clock = new FakeClock(); const bus = new EventBus<AppEvents>(); const sched = new Scheduler(clock); const fired: boolean[] = []
+    bus.on('reminder:triggered', (e) => fired.push(e.missed))
+    new ReminderEngine(bus, sched, () => clock.now(), [{ id: 'a', title: 'Old', at: clock.t - 3600000, repeat: 'none' }, { id: 'b', title: 'Daily', at: clock.t - 5 * 86400000, repeat: 'daily' }])
+    clock.advance(2000)
+    expect(fired).toEqual([true, true])
+  })
+  it('remove cancels; limits and cleaning are enforced', () => {
+    const t = setup(); const r = t.eng.add('  Call   mom  ', t.clock.t + 1000)!
+    expect(r.title).toBe('Call mom')
+    t.clock.advance(1500); expect(t.fired).toHaveLength(1)
+    t.eng.add('Water', t.clock.t + 1000); t.clock.advance(1500)
+    const r3 = t.eng.add('X', t.clock.t + 60000)!; expect(t.eng.remove(r3.id)).toBe(true); t.clock.advance(120000); expect(t.fired).toHaveLength(2)
+    expect(t.eng.add('   ', t.clock.t + 1)).toBeNull()
+    for (let i = 0; i < 60; i++) t.eng.add('n' + i, t.clock.t + 1e6)
+    expect(t.eng.all().length).toBeLessThanOrEqual(50)
+  })
+  it('weekly next occurrence keeps the wall-clock time', () => {
+    const r: Reminder = { id: 'w', title: 'W', at: new Date(2026, 0, 5, 9, 30).getTime(), repeat: 'weekly' }
+    const n = new Date(nextOccurrence(r, new Date(2026, 0, 6).getTime()))
+    expect([n.getDate(), n.getHours(), n.getMinutes()]).toEqual([12, 9, 30])
+  })
+  it('drops corrupt stored entries', () => {
+    const t = setup([{ id: 'ok', title: 'ok', at: Date.now() + 1e6, repeat: 'none' }, { id: 5, title: 1 } as unknown as Reminder])
+    expect(t.eng.all()).toHaveLength(1)
+  })
+})
+
+describe('BreakTracker', () => {
+  const cfg = { intervalMs: 50 * 60000, idleResetMs: 5 * 60000, cooldownMs: 10 * 60000 }
+  const run = (b: BreakTracker, start: number, minutes: number, idleMs = 0) => { let due = 0; for (let m = 1; m <= minutes; m++) if (b.sample(start + m * 60000, idleMs)) due++; return due }
+  it('is due after the interval of activity, then cools down', () => {
+    const b = new BreakTracker(() => cfg); b.sample(0, 0)
+    expect(run(b, 0, 49)).toBe(0); expect(run(b, 0, 51)).toBe(1)
+  })
+  it('a real break (long idle) or a sleep resets the counter', () => {
+    const b = new BreakTracker(() => cfg); b.sample(0, 0); run(b, 0, 40)
+    b.sample(41 * 60000, 6 * 60000); expect(b.active).toBe(0)
+    b.sample(42 * 60000, 0); b.sample(42 * 60000 + 10 * 60000 * 3, 0) // gap > 5 min = sleep
+    expect(b.active).toBe(0)
+  })
+  it('idle shorter than the reset does not count as activity; snooze and pause are respected', () => {
+    const b = new BreakTracker(() => cfg); b.sample(0, 0)
+    for (let m = 1; m <= 60; m++) b.sample(m * 60000, 120000) // 2 min idle samples: neither active nor reset
+    expect(b.active).toBe(0)
+    const c = new BreakTracker(() => cfg); c.sample(0, 0); run(c, 0, 49); c.snooze(49 * 60000, 20 * 60000)
+    expect(run(c, 49 * 60000, 15)).toBe(0)
+    const d = new BreakTracker(() => cfg); d.sample(0, 0)
+    for (let m = 1; m <= 80; m++) expect(d.sample(m * 60000, 0, true)).toBe(false) // focus session running
+  })
+})
+
+describe('reminder IPC validation', () => {
+  const now = 1_800_000_000_000
+  it('accepts valid commands and cleans them', () => {
+    expect(parseRemindCmd({ t: 'add', title: '  hi  there ', at: now + 1000, repeat: 'daily' }, now)).toEqual({ t: 'add', title: 'hi there', at: now + 1000, repeat: 'daily' })
+    expect(parseRemindCmd({ t: 'add', title: 'x', at: now + 1000, repeat: 'hourly' }, now)).toEqual(expect.objectContaining({ repeat: 'none' }))
+    expect(parseRemindCmd({ t: 'snooze', minutes: 9999 }, now)).toEqual({ t: 'snooze', minutes: 240 })
+  })
+  it('rejects garbage', () => {
+    for (const bad of [null, {}, { t: 'add' }, { t: 'add', title: '', at: now }, { t: 'add', title: 'x', at: 1 }, { t: 'add', title: 'x', at: now * 10 }, { t: 'remove', id: 5 }, { t: 'snooze' }, { t: 'x' }])
+      expect(parseRemindCmd(bad, now)).toBeNull()
+  })
+})

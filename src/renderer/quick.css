@@ -1,0 +1,18 @@
+body.quick { overflow: hidden; user-select: none; }
+body.quick main { padding: 0; }
+#qa { padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 10px; }
+#qa h3 { margin: 0; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+#qa h3 .ic { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: rgba(201,232,52,.12); color: var(--acc); }
+.qa-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.qa-alert { border-color: var(--acc); background: #232a14; }
+.qa-alert b { display: block; margin-bottom: 6px; word-break: break-word; }
+.qa-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.qa-grid .chip { justify-content: center; padding: 6px 4px; }
+.qa-row { display: flex; gap: 6px; align-items: center; }
+.qa-row input[type="text"] { min-width: 0; }
+.qa-list { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.qa-list div { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.qa-list .x { cursor: pointer; color: #ff8a8a; background: none; border: 0; font: inherit; }
+.qa-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.qa-tog { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; font-size: 13px; }
+.mute { color: var(--mute); font-size: 12px; }

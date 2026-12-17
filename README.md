@@ -2,7 +2,7 @@
 
 [English] · [فارسی](README.fa.md)
 
-> New in 1.1.0: focus timer (Pomodoro + quick timers) with statistics, notifications with quiet hours / Do Not Disturb, a companion engine (mood, energy, 5 personalities), new activities, speech bubbles and a switch for global input monitoring. Earlier, 1.0.4: auto-detect activity (popcorn while a video plays, headphones while music plays), cat voice (meows, purrs, angry hiss when you grab its tail) with your own meow files. Earlier: 10 languages (English by default), "Real cat" mode (sleeps lying down, yarn ball, licking, scratching, playing with your cursor, purring), 12 built-in sounds, and single-voice playback of Mechvibes packs with a random sound for each key.
+> New in 1.2.0: redesigned accordion settings with icons and a language bar, reminders, smart break reminders, a Quick Actions panel (tray click or right-click on the cat) and more petting reactions and moods on the cat's face. Earlier, 1.1.0: focus timer (Pomodoro + quick timers) with statistics, notifications with quiet hours / Do Not Disturb, a companion engine (mood, energy, 5 personalities), new activities, speech bubbles and a switch for global input monitoring. Earlier, 1.0.4: auto-detect activity (popcorn while a video plays, headphones while music plays), cat voice (meows, purrs, angry hiss when you grab its tail) with your own meow files. Earlier: 10 languages (English by default), "Real cat" mode (sleeps lying down, yarn ball, licking, scratching, playing with your cursor, purring), 12 built-in sounds, and single-voice playback of Mechvibes packs with a random sound for each key.
 
 A 2D black cat that sits on your desktop. When you type, it taps on its keyboard; when you move the mouse, it moves its own mouse; and it always looks at your cursor.
 
@@ -58,6 +58,9 @@ npm run dev
 - **Auto-detect activity** (Settings → Auto-detect activity): when a video plays the cat eats popcorn; when music plays (any app or website) it wears headphones and bobs its head. Music and video can be switched off separately, or turn the whole feature off to keep only Monitoring / Real-cat. Uses Windows' media session list (Windows 10 1809+); only "music" or "video" is read, never titles, and nothing is sent anywhere.
 - **Cat voice** (Settings → Cat voice): it meows now and then, purrs by itself sometimes, and gets angry (yowl, hiss, growl) if you **grab its tail**. Choose the meow sound and how often, or import your own wav/mp3/ogg files (max 12, 2 MB each). Can be switched off.
 - **Focus timer** (Settings → Focus & timers, or the tray menu): Pomodoro cycles and quick timers (5–60 min or custom), pause/resume/skip, countdown next to the cat, chime and notification at the end of each phase, and local statistics (today, 7 days, streak). Do Not Disturb and quiet hours silence notifications and chimes. Stored only on your PC.
+- **Reminders & break reminders** (Settings → Reminders, Quick Actions): one-time, daily or weekly reminders with a bubble and a silent notification; missed ones fire once on the next start. Optional break reminders use only the Windows idle time (never keystrokes), pause during focus and respect Do Not Disturb. Reminders are stored locally in `reminders.json`.
+- **Quick Actions panel** (tray icon click or right-click on the cat): focus and timers, new reminder, Do Not Disturb, Privacy mode, Lock interactions, Settings, hide/show, exit.
+- **Petting & moods**: the cat smiles when happy, tilts its head when curious, melts after long petting, and an annoyed cat pulls away with a hiss.
 - **Personality** (Settings → Companion): Lazy, Playful, Curious, Professional or Chaotic changes what the cat does on its own (Real-cat mode: yarn, licking, scratching, yawning, stretching, looking around), together with its mood, energy and the time of day. It works quietly during focus and celebrates when you finish a session.
 - **Language**: Settings → System → Language (English, فارسی, Español, Русский, 中文, العربية, Français, Deutsch, Português, Türkçe).
 - Settings: ready-made coats + custom coats (save/delete), size, opacity, green screen, sound, floating letters, privacy mode.
@@ -78,6 +81,7 @@ npm run dev
 ## Privacy
 
 - **Global input monitoring** can be switched off (Settings → Privacy); focus features do not need it.
+- Reminders are stored only in `reminders.json` on your PC; break reminders read only the OS idle time, never what you type.
 - Focus statistics contain only start times and durations, stored locally in `activity.json`.
 - Key presses are **never** saved to disk, logged or sent over the network. Only the current key code is kept in memory for the animation, then discarded.
 - The app makes no network requests at all (every non-local request is blocked in the main process).
@@ -90,6 +94,8 @@ npm run dev
 | `src/main.ts` | transparent window, tray, settings, position, auto-launch, network lockdown |
 | `src/mediaWatcher.ts`, `src/meows.ts` | media detection (PowerShell + Windows media sessions), custom meow files |
 | `src/core/` | pure, tested logic: event bus, scheduler, focus engine, statistics, notification policy, companion, settings migration, IPC validation |
+| `src/reminderService.ts`, `src/core/reminders.ts`, `src/core/breaks.ts` | reminders and idle-time break tracking |
+| `src/renderer/quick.*` | Quick Actions panel |
 | `src/focusService.ts` | focus engine + notifications on the Electron side |
 | `src/inputHook.ts` | global keyboard/mouse hook with uiohook-napi |
 | `src/preload.ts` | secure IPC bridge |

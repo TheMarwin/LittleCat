@@ -1,7 +1,7 @@
 // Settings window UI. Every change is applied live (sent to main, saved by electron-store and
 // broadcast back to the cat window). All text goes through t() (see shared/i18n.ts).
 import './settings.css'
-import { MEOW_STYLES, PRESETS, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type FocusView, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
+import { MEOW_STYLES, PRESETS, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type FocusView, type RemindersView, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
 import { LANGS, isLang, isRtl, t as tr, type Key } from '../shared/i18n'
 import { Sfx } from './audio'
 import { installShim } from './api-shim'
@@ -13,6 +13,8 @@ let importMsg = ''
 let meowMsg = ''
 let media: MediaKind = 'none'
 let fv: FocusView | null = null
+let rv: RemindersView = { items: [], alert: null }
+const localInput = (t: number) => { const d = new Date(t - new Date(t).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16) }
 const PERS = ['lazy', 'playful', 'curious', 'professional', 'chaotic'] as const
 const QUICK = [5, 10, 15, 25, 30, 60]
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
@@ -42,6 +44,14 @@ function chart(): string {
     return `<rect x="${i * 32 + 6}" y="${46 - h}" width="20" height="${Math.max(2, h)}" rx="4" fill="${x.ms ? '#c9e834' : '#3a3b44'}"><title>${esc(minsOf(x.ms))}</title></rect><text x="${i * 32 + 16}" y="60" text-anchor="middle" font-size="8.5" fill="#9a9ba5">${esc(label)}</text>`
   }).join('')}</svg>`
 }
+function drawReminders() {
+  const el = app.querySelector('#rList'); if (!el) return
+  const fmtD = new Intl.DateTimeFormat(s.lang, { dateStyle: 'medium', timeStyle: 'short' })
+  el.innerHTML = rv.items.length
+    ? rv.items.map((r) => `<div class="row"><label>${esc(r.title)}<div class="hint">${fmtD.format(new Date(r.at))}${r.repeat !== 'none' ? ' · ' + T(r.repeat === 'daily' ? 'rep_daily' : 'rep_weekly') : ''}</div></label><button class="btn ghost" data-rm="${r.id}">×</button></div>`).join('')
+    : `<div class="hint">${T('rem_empty')}</div>`
+  el.querySelectorAll<HTMLElement>('[data-rm]').forEach((b) => b.addEventListener('click', () => void api.remindCmd({ t: 'remove', id: b.dataset.rm! })))
+}
 function drawFocus() {
   const st = app.querySelector('#fStatus'); if (st) st.textContent = focusStatus()
   const ch = app.querySelector('#fChart'); if (ch) ch.innerHTML = chart()
@@ -70,6 +80,36 @@ const COLOR_FIELDS: Array<[keyof Coat, Key]> = [
 const BEHAVIORS: Array<[Behavior, Key]> = [['monitor', 'beh_monitor'], ['cat', 'beh_cat']]
 const SIZE_KEYS: Record<Exclude<SizePreset, 'custom'>, Key> = { mini: 'size_mini', small: 'size_small', medium: 'size_medium', large: 'size_large' }
 
+// ── accordion sections: every section has an icon, a header bar and collapsible content ──
+const ICONS: Record<string, string> = {
+  behavior: '<path d="M5 9l2-5 4 3h2l4-3 2 5v6a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6z"/><circle cx="9.5" cy="12" r=".8"/><circle cx="14.5" cy="12" r=".8"/>',
+  focus: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+  remind: '<path d="M12 8v5l3 2M5 3L2 6M19 3l3 3"/><circle cx="12" cy="13" r="8"/>',
+  stats: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  notif: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/>',
+  comp: '<path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/>',
+  auto: '<path d="M4 20L16 8M14 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM19 12l.7 1.3L21 14l-1.3.7L19 16l-.7-1.3L17 14l1.3-.7z"/>',
+  coat: '<path d="M12 3a9 9 0 1 0 0 18c1.7 0 2-1.2 1.3-2.2-.8-1.1-.2-2.3 1.2-2.3H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+  custom: '<path d="M4 20l4-1 11-11a2.1 2.1 0 0 0-3-3L5 16z"/><path d="M14 6l3 3"/>',
+  size: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  fat: '<ellipse cx="12" cy="13" rx="8" ry="7"/><path d="M7 7L6 3l4 2M17 7l1-4-4 2"/>',
+  kbmouse: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  sound: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+  voice: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>',
+  privacy: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  system: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>'
+}
+const svgIcon = (id: string) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[id] ?? ''}</svg>`
+let openSec = ''
+try { openSec = localStorage.getItem('lc-open-sec') ?? 'behavior' } catch { openSec = 'behavior' }
+const secOpen = (id: string) => {
+  const title = T(('sec_' + id) as Key)
+  return `<section class="acc ${openSec === id ? 'open' : ''}" data-sec="${id}">
+    <button class="acc-h" type="button" data-acc="${id}" aria-expanded="${openSec === id}"><span class="ic">${svgIcon(id)}</span><span class="t">${title}</span><span class="chev" aria-hidden="true"></span></button>
+    <div class="acc-b"><div class="acc-in"><div class="sec-head"><span class="ic">${svgIcon(id)}</span><h2>${title}</h2></div>`
+}
+const secClose = '</div></div></section>'
+
 function render() {
   document.documentElement.lang = s.lang
   document.documentElement.dir = isRtl(s.lang) ? 'rtl' : 'ltr'
@@ -81,9 +121,13 @@ function render() {
     `<button class="chip ${s.coat === 'custom:' + c.name ? 'on' : ''}" data-coat="custom:${esc(c.name)}"><span class="dot" style="background:${c.fur}"></span>${esc(c.name)}<span class="x" data-del="${esc(c.name)}" title="${T('delete')}">×</span></button>`).join('')
   const isPack = s.soundProfile.startsWith('pack:')
   app.innerHTML = `
-  <h1>🐈 ${T('title')}</h1><p class="sub">${T('subtitle')} · ${T('version', { v: version })}</p>
+  <header class="top">
+    <div class="brand"><span class="logo">🐈</span><div><h1>${T('title')}</h1><div class="sub">${T('subtitle')} · ${T('version', { v: version })}</div></div></div>
+    <label class="langbox" title="${esc(T('language'))}"><span aria-hidden="true">🌐</span>
+      <select id="lang" aria-label="${esc(T('language'))}">${LANGS.map((l) => `<option value="${l.id}" ${s.lang === l.id ? 'selected' : ''}>${l.name}</option>`).join('')}</select></label>
+  </header>
 
-  <section><h2>${T('sec_behavior')}</h2>
+  ${secOpen('behavior')}
     <div class="hint" style="margin-bottom:6px">${T('beh_mode')}</div>
     <div class="chips" style="margin-bottom:8px">${BEHAVIORS.map(([k, l]) => `<button class="chip ${s.behavior === k ? 'on' : ''}" data-beh="${k}">${T(l)}</button>`).join('')}</div>
     <div class="hint" style="margin-bottom:8px">${T('beh_hint')}</div>
@@ -94,9 +138,9 @@ function render() {
       ${toggle('catSound', T('beh_catsound'), s.catKeySound)}`}
     ${toggle('locked', T('locked'), s.locked, T('locked_hint'))}
     <div class="row"><label>${T('position')} <div class="hint">${T('position_hint')}</div></label><button class="btn ghost" id="reset">${T('reset_pos')}</button></div>
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_focus')}</h2>
+  ${secOpen('focus')}
     <div class="row"><label><b id="fStatus">${focusStatus()}</b></label>
       <span id="fRun" data-state="${!fv || fv.phase === 'idle' ? 'idle' : fv.running ? 'running' : 'paused'}" class="fbtns">
         <button class="btn" data-f="start">${T('f_start')}</button><button class="btn ghost" data-f="pause">${T('f_pause')}</button><button class="btn" data-f="resume">${T('f_resume')}</button>
@@ -109,64 +153,74 @@ function render() {
     ${slider('longMin', T('f_long_len'), s.longMin, 5, 60, 1, T('unit_min', { n: s.longMin }))}
     ${slider('focusRounds', T('f_rounds'), s.focusRounds, 1, 8, 1, String(s.focusRounds))}
     ${toggle('fAuto', T('f_auto_next'), s.focusAutoNext)}${toggle('fSound', T('f_sound'), s.focusSound)}${toggle('fBadge', T('f_badge'), s.focusBadge)}
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_stats')}</h2>
+  ${secOpen('stats')}
     <div id="fSummary" class="stats"></div><div id="fChart"></div>
     <div class="row"><label><div class="hint">${T('st_hint')}</div></label><button class="btn ghost" id="fClear">${T('st_clear')}</button></div>
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_notif')}</h2>
+  ${secOpen('remind')}
+    ${toggle('brkOn', T('break_on'), s.breakOn, T('break_hint'))}
+    ${s.breakOn ? `${slider('breakMin', T('break_every'), s.breakMin, 15, 120, 5, T('unit_min', { n: s.breakMin }))}${slider('breakSnooze', T('break_snooze'), s.breakSnoozeMin, 1, 30, 1, T('unit_min', { n: s.breakSnoozeMin }))}` : ''}
+    <div class="row"><input type="text" id="rText" maxlength="80" placeholder="${esc(T('rem_ph'))}"></div>
+    <div class="row"><input type="datetime-local" id="rAt" value="${localInput(Date.now() + 30 * 60000)}">
+      <select id="rRep"><option value="none">${T('rep_none')}</option><option value="daily">${T('rep_daily')}</option><option value="weekly">${T('rep_weekly')}</option></select>
+      <button class="btn" id="rAdd">${T('rem_add')}</button></div>
+    <div id="rList"></div>
+  ${secClose}
+
+  ${secOpen('notif')}
     ${toggle('nOn', T('notif_on'), s.notifOn)}${toggle('nFocus', T('notif_focus_c'), s.notifFocus)}${toggle('nComp', T('notif_comp_c'), s.notifCompanion)}
     ${toggle('qOn', T('quiet_on'), s.quietOn)}
     ${s.quietOn ? `<div class="row"><label>${T('quiet_from')} / ${T('quiet_to')}</label><input type="time" id="qStart" value="${hhmm(s.quietStart)}"><input type="time" id="qEnd" value="${hhmm(s.quietEnd)}"></div>` : ''}
     ${toggle('dndOn', T('dnd'), s.dnd)}
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_comp')}</h2>
+  ${secOpen('comp')}
     <div class="hint" style="margin-bottom:6px">${T('pers')}</div>
     <div class="chips" style="margin-bottom:6px">${PERS.map((p) => `<button class="chip ${s.personality === p ? 'on' : ''}" data-pers="${p}">${T(('pers_' + p) as Key)}</button>`).join('')}</div>
     <div class="hint" style="margin-bottom:8px">${T('pers_hint')}</div>
     ${toggle('tBased', T('time_based'), s.timeBased)}${toggle('dlg', T('dialogue'), s.dialogue)}
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_auto')}</h2>
+  ${secOpen('auto')}
     ${toggle('autoDet', T('auto_on'), s.autoDetect, T('auto_hint'))}
     ${s.autoDetect ? `${toggle('detMusic', T('det_music'), s.detectMusic)}${toggle('detVideo', T('det_video'), s.detectVideo)}<div class="hint" id="detNow">${detText()}</div>` : ''}
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_coat')}</h2><div class="chips">${presets}</div></section>
+  ${secOpen('coat')}<div class="chips">${presets}</div>${secClose}
 
-  <section><h2>${T('sec_custom')}</h2>
+  ${secOpen('custom')}
     <div class="grid2">${COLOR_FIELDS.map(([k, l]) => `<div class="row"><label>${T(l)}</label><input type="color" data-c="${k}" value="${draft[k] as string}"></div>`).join('')}</div>
     <div class="row"><input type="text" id="cname" placeholder="${esc(T('ph_name'))}" value="${esc(draft.name)}"><button class="btn" id="csave">${T('save')}</button></div>
     ${s.customCoats.length ? `<div class="hint" style="margin:8px 0 6px">${T('saved_coats')}</div><div class="chips">${customs}</div>` : ''}
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_size')}</h2>
+  ${secOpen('size')}
     <div class="chips" style="margin-bottom:8px">${(Object.keys(SIZE_PRESETS) as Array<keyof typeof SIZE_PRESETS>).map((k) =>
       `<button class="chip ${s.sizePreset === k ? 'on' : ''}" data-size="${k}">${T(SIZE_KEYS[k])}</button>`).join('')}</div>
     ${slider('scale', T('scale'), s.scale, 0.3, 2.2, 0.01, pct(s.scale))}
     ${slider('opacity', T('opacity'), s.opacity, 0.3, 1, 0.01, pct(s.opacity))}
     ${toggle('green', T('green'), s.greenScreen, T('green_hint'))}
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_fat')}</h2>
+  ${secOpen('fat')}
     <div class="chips" style="margin-bottom:8px">${FAT_PRESETS.map(([l, v]) => `<button class="chip ${Math.abs(s.fat - v) < 0.04 ? 'on' : ''}" data-fat="${v}">${T(l)}</button>`).join('')}</div>
     ${slider('fat', T('fat_body'), s.fat, 0, 1, 0.01, pct(s.fat))}
     ${slider('faceFat', T('fat_face'), s.faceFat, 0, 1, 0.01, pct(s.faceFat))}
     <div class="hint">${T('fat_hint')}</div>
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_kbmouse')}</h2>
+  ${secOpen('kbmouse')}
     <div class="hint" style="margin-bottom:6px">${T('kb_model')}</div>
     <div class="chips" style="margin-bottom:10px">${KB_STYLES.map(([k, l]) => `<button class="chip ${s.kbStyle === k ? 'on' : ''}" data-kb="${k}">${T(l)}</button>`).join('')}</div>
     <div class="hint" style="margin-bottom:6px">${T('mouse_model')}</div>
     <div class="chips" style="margin-bottom:10px">${MOUSE_STYLES.map(([k, l]) => `<button class="chip ${s.mouseStyle === k ? 'on' : ''}" data-mouse="${k}">${T(l)}</button>`).join('')}</div>
     <div class="hint">${T('kbmouse_hint')}</div>
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_sound')}</h2>
+  ${secOpen('sound')}
     ${toggle('sound', T('snd_on'), s.soundOn)}
     <div class="row"><label>${T('snd_type')}</label>
       <select id="profile">
@@ -181,9 +235,9 @@ function render() {
     ${isPack ? `<div class="row"><label>${T('snd_delete_row')}</label><button class="btn ghost" id="delPack">${T('delete')}</button></div>` : ''}
     ${slider('volume', T('volume'), s.volume, 0, 1, 0.01, pct(s.volume))}
     ${toggle('purr', T('purr'), s.purrOn)}
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_voice')}</h2>
+  ${secOpen('voice')}
     ${toggle('voiceOn', T('voice_on'), s.catVoice, T('voice_hint'))}
     ${s.catVoice ? `
     <div class="row"><label>${T('meow_style')}</label>
@@ -194,25 +248,24 @@ function render() {
     <div class="row"><label>${T('meow_import')}<div class="hint">${T('meow_note')}</div></label><button class="btn ghost" id="meowImp">${T('meow_import')}</button></div>
     ${s.customMeows.length ? `<div class="row"><label>${T('meow_count', { n: s.customMeows.length })}</label><button class="btn ghost" id="meowClear">${T('meow_clear')}</button></div>` : ''}
     ${meowMsg ? `<div class="hint" style="color:#ffb0a0">${esc(meowMsg)}</div>` : ''}` : ''}
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_privacy')}</h2>
+  ${secOpen('privacy')}
     ${toggle('gInput', T('global_input'), s.globalInput, T('global_input_hint'))}
     ${toggle('letters', T('letters'), s.lettersOn)}
     ${toggle('privacy', T('privacy'), s.privacy)}
     <div class="note">${T('privacy_note')}</div>
-  </section>
+  ${secClose}
 
-  <section><h2>${T('sec_system')}</h2>
-    <div class="row"><label for="lang">🌐 ${T('language')}</label>
-      <select id="lang">${LANGS.map((l) => `<option value="${l.id}" ${s.lang === l.id ? 'selected' : ''}>${l.name}</option>`).join('')}</select></div>
+  ${secOpen('system')}
     ${toggle('auto', T('autolaunch'), s.autoLaunch, T('autolaunch_hint'))}
     <div class="row"><label>${T('quit_row')}</label><button class="btn ghost" id="quit">${T('quit')}</button></div>
-  </section>
+  ${secClose}
 
   <section class="gh"><div class="row"><label>${T('github')}<div class="hint">${T('github_hint')} · github.com/TheMarwin/LittleCat</div></label><button class="btn" id="github">GitHub ↗</button></div></section>`
   bind()
   drawFocus()
+  drawReminders()
 }
 
 function bind() {
@@ -223,6 +276,17 @@ function bind() {
 
   const on = (id: string, key: keyof Settings) => app.querySelector(`#${id}`)?.addEventListener('change', (e) => set({ [key]: (e.target as HTMLInputElement).checked }))
   on('autoDet', 'autoDetect'); on('detMusic', 'detectMusic'); on('detVideo', 'detectVideo'); on('voiceOn', 'catVoice')
+  on('brkOn', 'breakOn')
+  const add = () => {
+    const title = q<HTMLInputElement>('#rText').value.trim()
+    const at = new Date(q<HTMLInputElement>('#rAt').value).getTime()
+    if (!title) { q<HTMLInputElement>('#rText').focus(); return }
+    if (!Number.isFinite(at)) return
+    void api.remindCmd({ t: 'add', title, at, repeat: q<HTMLSelectElement>('#rRep').value as 'none' | 'daily' | 'weekly' })
+    q<HTMLInputElement>('#rText').value = ''
+  }
+  q('#rAdd').addEventListener('click', add)
+  q('#rText').addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') add() })
   const fcmd = (t: 'start' | 'pause' | 'resume' | 'stop' | 'skip' | 'reset') => void api.focusCmd({ t })
   app.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.addEventListener('click', () => fcmd(b.dataset.f as Parameters<typeof fcmd>[0])))
   app.querySelectorAll<HTMLElement>('[data-quick]').forEach((b) => b.addEventListener('click', () => void api.focusCmd({ t: 'quick', minutes: Number(b.dataset.quick) })))
@@ -251,6 +315,7 @@ function bind() {
     })
   }
   live('scale', 'scale', () => ({ sizePreset: 'custom' })); live('opacity', 'opacity'); live('volume', 'volume'); live('fat', 'fat'); live('faceFat', 'faceFat')
+  live('breakMin', 'breakMin', undefined, (v) => T('unit_min', { n: v })); live('breakSnooze', 'breakSnoozeMin', undefined, (v) => T('unit_min', { n: v }))
   live('focusMin', 'focusMin', undefined, (v) => T('unit_min', { n: v })); live('shortMin', 'shortMin', undefined, (v) => T('unit_min', { n: v })); live('longMin', 'longMin', undefined, (v) => T('unit_min', { n: v })); live('focusRounds', 'focusRounds', undefined, (v) => String(v))
   live('sleepMouse', 'catSleepMouseMin', undefined, mins); live('sleepPlay', 'catSleepPlayMin', undefined, mins)
   app.querySelector('#catSound')?.addEventListener('change', (e) => set({ catKeySound: (e.target as HTMLInputElement).checked }))
@@ -258,6 +323,17 @@ function bind() {
   app.querySelectorAll<HTMLElement>('[data-kb]').forEach((b) => b.addEventListener('click', () => set({ kbStyle: b.dataset.kb as KbStyle })))
   app.querySelectorAll<HTMLElement>('[data-mouse]').forEach((b) => b.addEventListener('click', () => set({ mouseStyle: b.dataset.mouse as MouseStyle })))
   app.querySelectorAll<HTMLElement>('[data-beh]').forEach((b) => b.addEventListener('click', () => set({ behavior: b.dataset.beh as Behavior })))
+  app.querySelectorAll<HTMLElement>('[data-acc]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.acc!
+    openSec = openSec === id ? '' : id
+    try { localStorage.setItem('lc-open-sec', openSec) } catch { /* optional */ }
+    app.querySelectorAll<HTMLElement>('section.acc').forEach((sec) => {
+      const o = sec.dataset.sec === openSec
+      sec.classList.toggle('open', o)
+      sec.querySelector('.acc-h')?.setAttribute('aria-expanded', String(o))
+    })
+    if (openSec) app.querySelector(`section[data-sec="${openSec}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }))
   q<HTMLSelectElement>('#lang').addEventListener('change', (e) => { const v = (e.target as HTMLSelectElement).value; if (isLang(v)) set({ lang: v }) })
   q('#github').addEventListener('click', () => api.openGithub())
   const profile = q<HTMLSelectElement>('#profile')
@@ -314,6 +390,8 @@ api.onSettings((n) => {
   s = n
   if (!typing || prevCoat !== n.coat) render() // don't rebuild the DOM under an active slider/picker
 })
+api.onReminders((v) => { rv = v; drawReminders() })
+void api.getReminders().then((v) => { rv = v; drawReminders() })
 api.onFocus((v) => { fv = v; drawFocus() })
 void api.getFocus().then((v) => { fv = v; drawFocus() })
 setInterval(drawFocus, 1000)

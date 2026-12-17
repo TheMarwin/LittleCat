@@ -19,8 +19,9 @@ import { EventBus } from './core/eventBus'
 import type { AppEvents } from './core/events'
 import { Scheduler } from './core/scheduler'
 import { migrateSettings, SCHEMA_VERSION } from './core/migrate'
-import { clampFocusSettings, parseFocusCmd } from './core/ipc'
+import { clampFocusSettings, parseFocusCmd, parseRemindCmd } from './core/ipc'
 import { FocusService } from './focusService'
+import { ReminderService } from './reminderService'
 import trayIconPath from '../resources/tray.ico?asset'
 import appIconPath from '../resources/icon.png?asset'
 
@@ -47,6 +48,8 @@ const store = openStore()
 const bus = new EventBus<AppEvents>()
 const scheduler = new Scheduler()
 let focus: FocusService | null = null
+let reminders: ReminderService | null = null
+let quickWin: BrowserWindow | null = null
 
 let pet: BrowserWindow | null = null
 let settingsWin: BrowserWindow | null = null
@@ -54,7 +57,7 @@ let tray: Tray | null = null
 let media: MediaKind = 'none'
 const mediaWatcher = new MediaWatcher((m) => {
   media = m
-  for (const w of [pet, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('media', m)
+  for (const w of [pet, settingsWin, quickWin]) if (w && !w.isDestroyed()) w.webContents.send('media', m)
 })
 
 // ───────────────────────── helpers ─────────────────────────
@@ -90,7 +93,7 @@ function initialBounds() {
   return defaultBounds()
 }
 
-function loadPage(win: BrowserWindow, page: 'index' | 'settings') {
+function loadPage(win: BrowserWindow, page: 'index' | 'settings' | 'quick') {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devUrl) void win.loadURL(`${devUrl}/${page}.html`)
   else void win.loadFile(join(__dirname, `../renderer/${page}.html`))
@@ -153,7 +156,7 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
 
 function broadcast() {
   const s = store.store
-  for (const w of [pet, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send('settings', s)
+  for (const w of [pet, settingsWin, quickWin]) if (w && !w.isDestroyed()) w.webContents.send('settings', s)
 }
 
 function applyPatch(raw: Partial<Settings>): Settings {
@@ -321,6 +324,32 @@ function stopDrag(save = true) {
 
 // ─────────────────────── settings window ───────────────────────
 
+/** Quick Actions panel: small frameless window near the cursor (tray click / right-click on the cat). */
+function toggleQuick() {
+  if (quickWin && !quickWin.isDestroyed() && quickWin.isVisible()) { quickWin.hide(); return }
+  const W = 330, H = 640
+  if (!quickWin || quickWin.isDestroyed()) {
+    quickWin = new BrowserWindow({
+      width: W, height: H, show: false, frame: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+      skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#17181c', icon: nativeImage.createFromPath(appIconPath), webPreferences: webPrefs()
+    })
+    quickWin.setMenu(null)
+    quickWin.on('blur', () => { if (quickWin && !quickWin.isDestroyed() && !quickWin.webContents.isDevToolsOpened()) quickWin.hide() })
+    quickWin.on('closed', () => { quickWin = null })
+    loadPage(quickWin, 'quick')
+  }
+  const pt = screen.getCursorScreenPoint()
+  const wa = screen.getDisplayNearestPoint(pt).workArea
+  const h = Math.min(H, wa.height)
+  quickWin.setBounds({
+    width: W, height: h,
+    x: Math.min(Math.max(pt.x - W / 2, wa.x + 8), wa.x + wa.width - W - 8),
+    y: Math.min(Math.max(pt.y - h - 12 < wa.y ? pt.y + 12 : pt.y - h - 12, wa.y + 8), wa.y + wa.height - h - 8)
+  })
+  quickWin.show()
+  quickWin.focus()
+}
+
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) {
     settingsWin.show()
@@ -361,7 +390,7 @@ function sendPet(ch: string, payload: unknown) {
   if (pet && !pet.isDestroyed() && pet.isVisible()) pet.webContents.send(ch, payload)
 }
 function sendAll(ch: string, payload: unknown) {
-  for (const w of [pet, settingsWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, payload)
+  for (const w of [pet, settingsWin, quickWin]) if (w && !w.isDestroyed()) w.webContents.send(ch, payload)
 }
 
 // ───────────────────────── tray ─────────────────────────
@@ -386,6 +415,7 @@ function rebuildTrayMenu() {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: pet?.isVisible() ? t(L, 'tray_hide') : t(L, 'tray_show'), click: toggleVisible },
+      { label: t(L, 'qa_title'), click: toggleQuick },
       { label: t(L, 'tray_settings'), click: openSettings },
       { type: 'separator' },
       { type: 'separator' },
@@ -407,6 +437,7 @@ function createTray() {
   if (img.isEmpty()) img = nativeImage.createFromPath(appIconPath).resize({ width: 32, height: 32 })
   tray = new Tray(img)
   tray.setToolTip('LittleCat')
+  tray.on('click', toggleQuick)
   tray.on('double-click', toggleVisible)
   rebuildTrayMenu()
 }
@@ -440,6 +471,18 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on('resume', () => { bus.emit('system:resume', { sleptMs: suspendedAt ? Date.now() - suspendedAt : 0 }); scheduler.resync() }) // timers that came due during sleep run now
     powerMonitor.on('lock-screen', () => bus.emit('system:lock', {}))
     powerMonitor.on('unlock-screen', () => bus.emit('system:unlock', {}))
+    reminders = new ReminderService(bus, scheduler, () => store.store, sendAll, () => { const st = focus?.engine.state; return !!st && st.phase === 'focus' && st.running }, toggleQuick)
+    ipcMain.handle('remind:get', () => reminders?.view())
+    ipcMain.handle('remind:cmd', (_e, raw: unknown) => {
+      const c = parseRemindCmd(raw, Date.now())
+      return c && reminders ? reminders.cmd(c) : reminders?.view()
+    })
+    ipcMain.on('quick:open', () => toggleQuick())
+    ipcMain.on('quick:action', (_e, a: unknown) => {
+      if (a === 'settings') { quickWin?.hide(); openSettings() }
+      else if (a === 'toggleCat') toggleVisible()
+      else if (a === 'quit') app.quit()
+    })
     ipcMain.handle('focus:get', () => focus?.view())
     ipcMain.handle('focus:cmd', (_e, raw: unknown) => {
       const c = parseFocusCmd(raw)

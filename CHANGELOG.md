@@ -4,6 +4,18 @@ All notable changes to LittleCat are listed here. Each `## [x.y.z]` section beco
 
 How it works: `npm run build` (and `build:keep`) adds an automatic section for the current version from the git commits since the last tag, unless you already wrote that section by hand. Put notes for unreleased work under `## [Unreleased]` and they are moved into the next version.
 
+## [1.2.0] - 2026-12-16
+
+### Changed
+- **Settings window redesigned**: sections are now an accordion (click a header to open it, one section open at a time, remembered between visits), every section has its own icon and a header above its settings. The language selector moved to a top bar, always visible. Works right-to-left for Persian and Arabic.
+
+### Added
+- **Reminders** (Settings → Reminders, Quick Actions): one-time, daily or weekly reminders with a speech bubble and a silent desktop notification. Reminders missed while the PC was off or asleep fire once on the next start, marked as missed. Stored only on this PC (`reminders.json`). Daily/weekly times follow the wall clock across daylight-saving changes.
+- **Smart break reminders** (off by default): after a configurable time of continuous activity (10-180 min) the cat suggests a break. It uses only the Windows idle time, never keystrokes; it is paused during focus sessions, respects Do Not Disturb and quiet hours, resets after a real break and can be snoozed.
+- **Quick Actions panel**: click the tray icon or right-click the cat. Start/pause/stop focus, quick timers, add a reminder, see upcoming ones, snooze or finish an alert, toggle Do Not Disturb / Privacy mode / Lock interactions, open Settings, hide the cat or quit. (Double-click on the tray icon still shows/hides the cat.)
+- **More petting reactions and facial expressions**: a smile when happy, excited or playful; wider eyes when excited; a curious head tilt; an occasional playful tongue; after long petting the cat melts (leans in, more hearts, says so). An annoyed cat pulls away after a short while with a hiss.
+- Unit tests for reminders, break tracking and reminder IPC validation (48 total).
+
 ## [1.1.0] - 2026-12-14
 
 ### Added

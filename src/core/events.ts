@@ -12,6 +12,9 @@ export interface AppEvents {
   'focus:interrupted': { phase: FocusPhase; elapsedMs: number }
   'focus:break-started': { phase: 'short' | 'long'; totalMs: number }
   'focus:stopped': Record<string, never>
+  'reminder:created': { id: string; title: string }
+  'reminder:triggered': { id: string; title: string; missed: boolean }
+  'break:due': { activeMs: number }
   'media:changed': { kind: MediaKind }
   'system:suspend': Record<string, never>
   'system:resume': { sleptMs: number }

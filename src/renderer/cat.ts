@@ -27,6 +27,8 @@ export interface CatHooks {
   state(s: CatState): void
   /** the cat wants to make an angry noise (tail grabbed) */
   voice(ev: 'yowl' | 'hiss' | 'growl' | 'growlStop'): void
+  /** petting reaction: 'melt' = long happy petting, 'enough' = annoyed cat had enough */
+  petReact?(kind: 'melt' | 'enough'): void
   /** the companion engine chooses the next autonomous activity (null = let the cat pick) */
   pickAct?(): ActKind | null
   /** multiplier for how soon the cat does something on its own (<1 = sooner) */
@@ -202,6 +204,7 @@ const TEMPLATE = `
       <g id="eyeRx" transform="translate(${EYE_X[1]} ${EYE_Y})" style="display:none">
         <path class="sleepArc eye-s" d="M-15 -1 Q0 6.5 15 -1"/><path class="happyArc eye-s" d="M-15 4 Q0 -10 15 4"/>
       </g>
+      <path id="smile" d="M199 137 Q205 144 210 138 Q215 144 221 137" fill="none" stroke="var(--whisker)" opacity=".75" stroke-width="2.2" stroke-linecap="round" style="display:none"/>
       <ellipse id="mouth" cx="210" cy="139" rx="7" ry="1" fill="#5a1d2a" style="display:none"/>
       <ellipse id="tongue" cx="221" cy="139" rx="5.5" ry="4" fill="#ff8fa6" style="display:none"/>
       <g id="brows" style="display:none" fill="none" stroke="var(--whisker)" stroke-width="4.4" stroke-linecap="round"><path d="M150 82 L192 97"/><path d="M270 82 L228 97"/></g>
@@ -249,6 +252,7 @@ export class Cat {
   private baseClosure = 0; private wide = 0; private perk = 0
   private blinkT = -1; private blinkAt = performance.now() + rand(3000, 5000)
   private earT = -1; private earAt = performance.now() + rand(5000, 12000); private earSide = 0
+  private patTotal = 0; private patIdle = 0; private enoughUntil = 0; private enoughCool = 0; private meltDone = false
   private patLeft = 0; private patDir = 1; private heartAcc = 0; private purring = false
   private wakeT = 0
   private scrollT = 0; private scrollDir = 0; private tilt = 0
@@ -493,7 +497,19 @@ export class Cat {
 
   /** Called while the pointer pats the head (pointer down / moving over the head). */
   pat(dirX: number) {
-    this.lastInteract = performance.now()
+    const now = performance.now()
+    this.lastInteract = now
+    if (now < this.enoughUntil) return // the cat is pulling away
+    if (this.mode === 'cat' && this.moodName === 'annoyed' && this.patTotal > 1.5 && now > this.enoughCool && this.state !== 'sleep') {
+      this.enoughUntil = now + 1300
+      this.enoughCool = now + 25000
+      this.patLeft = 0
+      this.patTotal = 0
+      this.angryUntil = now + 800
+      this.hooks.voice('hiss')
+      this.hooks.petReact?.('enough')
+      return
+    }
     if (this.patLeft <= 0) this.heartAcc = 0.3
     this.patLeft = 0.8
     this.patDir = dirX >= 0 ? 1 : -1
@@ -624,18 +640,21 @@ export class Cat {
 
     // ── pat, scroll, wake modifiers ──
     const patting = this.patLeft > 0
-    if (patting) this.patLeft -= dt
+    if (patting) { this.patLeft -= dt; this.patTotal += dt; this.patIdle = 0 }
+    else { this.patIdle += dt; if (this.patIdle > 2) { this.patTotal = 0; this.meltDone = false } }
+    const melting = patting && this.patTotal > 5 && this.moodName !== 'annoyed'
+    if (melting && !this.meltDone) { this.meltDone = true; this.hooks.petReact?.('melt') }
     if (this.scrollT > 0) this.scrollT = Math.max(0, this.scrollT - dt)
     const scrollTilt = this.scrollT > 0 ? this.scrollDir * 6 * Math.sin((Math.PI * this.scrollT) / 0.4) : 0
     this.tilt = damp(this.tilt, scrollTilt, 14, dt)
-    this.patTilt = damp(this.patTilt, patting ? this.patDir * 9 : 0, 12, dt)
+    this.patTilt = damp(this.patTilt, patting ? this.patDir * (melting ? 15 : 9) : 0, 12, dt)
 
     // purr start/stop
     if (patting && !this.purring && this.purrOn) { this.purring = true; this.hooks.purr(true) }
     if (!patting && this.purring) { this.purring = false; this.hooks.purr(false) }
     if (patting) {
       this.heartAcc += dt
-      if (this.heartAcc >= 0.38) {
+      if (this.heartAcc >= (melting ? 0.22 : 0.38)) {
         this.heartAcc = 0
         const lyg = this.lieK > 0.5
         this.particles.heart((lyg ? LIE_HEAD.x : this.headWorld.x) + rand(-26, 26), (lyg ? LIE_HEAD.y - 62 : this.headWorld.y - 56))
@@ -1006,6 +1025,19 @@ export class Cat {
     }
     // ── mood tint ──
     if (!asleep && this.moodName === 'sleepy') out.closure = Math.max(out.closure, 0.3)
+    // ── mood expressions: smile, wide eyes, curious head tilt, playful tongue ──
+    if (!asleep && ak < 0.05) {
+      const m = this.moodName
+      if (m === 'excited') out.wide = Math.max(out.wide, 0.22)
+      if (m === 'curious') out.roll += 3.5 * Math.sin(this.t * 0.7) + 2
+      if (m === 'playful' && Math.sin(this.t * 0.37) > 0.97) out.tongue = true
+      if (this.patTotal > 5 && patting) out.closure = Math.max(out.closure, 0.5)
+    }
+    {
+      const smileMood = this.moodName === 'happy' || this.moodName === 'excited' || this.moodName === 'playful'
+      const showSmile = !asleep && ak < 0.05 && !this.angry && out.mouth < 0.04 && !out.tongue && (smileMood || patting)
+      this.$.smile.style.display = showSmile ? '' : 'none'
+    }
     if (this.moodName === 'annoyed' && ak < 0.05 && !asleep) { this.$.brows.style.display = ''; this.$.brows.style.opacity = '0.55' }
 
     // ── meow mouth ──

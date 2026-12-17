@@ -38,6 +38,7 @@ const cat = new Cat(stage, input, privacy, {
   state: (s) => api.reportSleeping(s === 'sleep'),
   pickAct: () => companion.pick(ctxNow()),
   actDelay: () => companion.delayScale(ctxNow()),
+  petReact: (k) => say(k === 'melt' ? 'say_melt' : 'say_enough'),
   voice: (ev) => {
     if (!settings?.catVoice) return
     const v = settings.volume
@@ -89,6 +90,13 @@ function say(key: Parameters<typeof t>[1], force = false) {
   clearTimeout(bubbleTimer)
   bubbleTimer = window.setTimeout(() => bubbleEl.classList.remove('on'), 5000)
 }
+function sayText(text: string) {
+  lastBubbleAt = performance.now()
+  bubbleEl.textContent = text
+  bubbleEl.classList.add('on')
+  clearTimeout(bubbleTimer)
+  bubbleTimer = window.setTimeout(() => bubbleEl.classList.remove('on'), 9000)
+}
 const fmt = (ms: number) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` }
 function drawBadge() {
   const f = focusView
@@ -110,7 +118,10 @@ api.onFocus(applyFocus)
 void api.getFocus().then(applyFocus)
 api.onSay((m) => {
   if (m.chime && settings) sfx.chime(Math.max(0.35, settings.volume))
-  if (m.bubble) say(m.kind === 'focus-done' ? 'say_focus_done' : 'say_break_done', true)
+  if (m.bubble) {
+    if (m.text) sayText(m.text)
+    else say(m.kind === 'focus-done' ? 'say_focus_done' : 'say_break_done', true)
+  }
 })
 // a tired cat sometimes says so (rarely, and only when speech bubbles are on)
 setInterval(() => { if (!settings || !visible || cat.state === 'sleep') return
@@ -215,6 +226,7 @@ api.onCursor((c) => {
 // Safety nets: never get stuck "dragging"/"petting", and re-send the current state regularly so
 // main and renderer can't drift apart.
 setInterval(() => { api.setIgnoreMouse(ignoring) }, 1000)
+window.addEventListener('contextmenu', (e) => { e.preventDefault(); if (hitKind(e.target)) api.openQuick() })
 window.addEventListener('blur', () => { dragging = false; patHeld = false; releaseTail() })
 document.addEventListener('mouseleave', () => {
   if (dragging || patHeld || tailGrab) return

@@ -73,6 +73,9 @@ export interface Settings {
   quietEnd: number
   dnd: boolean                // Do Not Disturb
   dialogue: boolean           // short speech bubbles
+  breakOn: boolean            // smart break reminders
+  breakMin: number            // remind after this many minutes at the PC
+  breakSnoozeMin: number
   personality: string         // lazy | playful | curious | professional | chaotic
   timeBased: boolean          // behaviour follows the time of day
   lang: Lang
@@ -154,6 +157,9 @@ export const DEFAULT_SETTINGS: Settings = {
   quietEnd: 480,
   dnd: false,
   dialogue: true,
+  breakOn: false,
+  breakMin: 50,
+  breakSnoozeMin: 10,
   personality: 'playful',
   timeBased: true,
   lang: 'en',
@@ -197,8 +203,17 @@ export interface FocusView {
 export type FocusCmd =
   | { t: 'start' } | { t: 'quick'; minutes: number }
   | { t: 'pause' } | { t: 'resume' } | { t: 'stop' } | { t: 'skip' } | { t: 'reset' }
+// ── reminders / alerts / quick actions ──
+export interface ReminderItem { id: string; title: string; at: number; repeat: 'none' | 'daily' | 'weekly' }
+/** Something waiting for the user: a reminder that fired or a break suggestion. */
+export interface AlertInfo { kind: 'reminder' | 'break'; id?: string; title: string; missed?: boolean }
+export interface RemindersView { items: ReminderItem[]; alert: AlertInfo | null }
+export type RemindCmd =
+  | { t: 'add'; title: string; at: number; repeat: 'none' | 'daily' | 'weekly' }
+  | { t: 'remove'; id: string } | { t: 'snooze'; minutes: number } | { t: 'dismiss' }
+
 /** Sent by main when something happened that deserves a speech bubble and/or a chime. */
-export interface CompanionMsg { kind: 'focus-done' | 'break-done'; bubble: boolean; chime: boolean }
+export interface CompanionMsg { kind: 'focus-done' | 'break-done' | 'reminder' | 'break-suggest'; bubble: boolean; chime: boolean; text?: string }
 
 export interface SoundPackData { config: Record<string, unknown>; files: Record<string, Uint8Array> }
 
@@ -225,6 +240,11 @@ export interface PetApi {
   importMeows(): Promise<{ ok: boolean; error?: string; count?: number }>
   clearMeows(): Promise<void>
   getMeow(id: string): Promise<Uint8Array | null>
+  getReminders(): Promise<RemindersView>
+  remindCmd(cmd: RemindCmd): Promise<RemindersView>
+  onReminders(cb: (v: RemindersView) => void): void
+  openQuick(): void
+  quickAction(a: 'toggleCat' | 'quit' | 'settings'): void
   getFocus(): Promise<FocusView>
   focusCmd(cmd: FocusCmd): Promise<FocusView>
   onFocus(cb: (v: FocusView) => void): void
