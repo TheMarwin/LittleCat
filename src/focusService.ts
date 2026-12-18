@@ -15,9 +15,13 @@ interface Activity { state: FocusSnapshot | null; history: FocusRecord[] }
 const MAX_HISTORY = 3000
 const MIN = 60000
 
+/** Set by the system service while a full-screen app runs or the screen is locked: acts like Do Not Disturb. */
+let systemQuiet = false
+export function setSystemQuiet(q: boolean) { systemQuiet = q }
+
 export function policyOf(s: Settings): NotifyPolicy {
   return {
-    enabled: s.notifOn, dnd: s.dnd, quietEnabled: s.quietOn, quietStart: s.quietStart, quietEnd: s.quietEnd,
+    enabled: s.notifOn, dnd: s.dnd || systemQuiet, quietEnabled: s.quietOn, quietStart: s.quietStart, quietEnd: s.quietEnd,
     categories: { focus: s.notifFocus, companion: s.notifCompanion }
   }
 }

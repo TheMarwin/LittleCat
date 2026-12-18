@@ -4,6 +4,23 @@ All notable changes to LittleCat are listed here. Each `## [x.y.z]` section beco
 
 How it works: `npm run build` (and `build:keep`) adds an automatic section for the current version from the git commits since the last tag, unless you already wrote that section by hand. Put notes for unreleased work under `## [Unreleased]` and they are moved into the next version.
 
+## [1.3.0] - 2026-12-18
+
+### Changed
+- **Settings window redesigned again**: two panes. The tab list is on the left, the settings of the chosen tab on the right (also for Persian/Arabic). The 16 old sections are grouped into 6 tabs: Cat appearance (coat presets, custom colours, size, chubbiness, keyboard & mouse), Behaviour & companion, Focus & statistics, Reminders & notifications, Sound & voice, General & privacy. The last tab is remembered. The language selector stays in the top bar.
+
+### Fixed
+- **Quick Actions panel** (right-click on the cat / tray click): it could be covered by the cat window and was cut off at the bottom without a scrollbar. It now sits above the cat, fits the screen height and scrolls.
+
+### Added
+- **Full-screen awareness** (Settings → General → System integration): when a full-screen app, game or presentation runs, the cat can do nothing, stay quiet (no sounds, chimes or notifications) or hide itself and come back afterwards. Uses Windows' own "busy / presentation" state; nothing on screen is read.
+- **Battery saver**: on battery power the cat animates at about 30 fps and polls the cursor less often. While the Windows session is locked the cat stops animating and is muted.
+- **Idle / active events** from the OS idle time (never keystrokes); optional welcome-back bubble after a break of 30 minutes or more.
+- **Multi-monitor**: if a monitor is unplugged or the layout/scaling changes, the cat moves to the nearest monitor; it returns to its own monitor when it is connected again. Dropping the cat on an invisible spot is corrected.
+- **Crash recovery**: a crashed or frozen cat / settings / quick window is reloaded automatically (at most 3 times per minute), unexpected exits are noticed on the next start, and everything is written to a local, size-capped error log (`logs/littlecat.log`, never keystrokes) with an "Open log folder" button.
+- 16 new unit tests (display placement, system effects, idle tracking, crash guard): 64 in total.
+- Settings schema version 3 (new keys come from the defaults; nothing is lost).
+
 ## [1.2.0] - 2026-12-16
 
 ### Changed

@@ -81,6 +81,11 @@ export interface Settings {
   lang: Lang
   autoLaunch: boolean
   position: { x: number; y: number } | null
+  /** which monitor the cat lives on + offset inside it (restored when that monitor is plugged in again) */
+  home: { sig: string; dx: number; dy: number } | null
+  fsMode: 'off' | 'quiet' | 'hide'
+  batterySaver: boolean
+  welcomeBack: boolean
 }
 
 export const BASE_W = 420
@@ -164,7 +169,11 @@ export const DEFAULT_SETTINGS: Settings = {
   timeBased: true,
   lang: 'en',
   autoLaunch: false,
-  position: null
+  position: null,
+  home: null,
+  fsMode: 'quiet',
+  batterySaver: true,
+  welcomeBack: true
 }
 
 export const SOUND_PROFILES = ['cream', 'blue', 'brown', 'red', 'topre', 'laptop', 'buckling', 'typewriter', 'wood', 'marble', 'pop', 'chip'] as const
@@ -213,9 +222,12 @@ export type RemindCmd =
   | { t: 'remove'; id: string } | { t: 'snooze'; minutes: number } | { t: 'dismiss' }
 
 /** Sent by main when something happened that deserves a speech bubble and/or a chime. */
-export interface CompanionMsg { kind: 'focus-done' | 'break-done' | 'reminder' | 'break-suggest'; bubble: boolean; chime: boolean; text?: string }
+export interface CompanionMsg { kind: 'focus-done' | 'break-done' | 'reminder' | 'break-suggest' | 'welcome'; bubble: boolean; chime: boolean; text?: string }
 
 export interface SoundPackData { config: Record<string, unknown>; files: Record<string, Uint8Array> }
+
+/** What the Windows session looks like right now, already turned into instructions for the cat window. */
+export interface SystemView { frameMs: number; mute: boolean; locked: boolean; onBattery: boolean; fullscreen: boolean }
 
 export interface PetApi {
   getSettings(): Promise<Settings>
@@ -251,6 +263,8 @@ export interface PetApi {
   onSay(cb: (m: CompanionMsg) => void): void
   clearFocusHistory(): Promise<void>
   healClicks(): void
+  onSystem(cb: (v: SystemView) => void): void
+  openLogs(): void
   quit(): void
 }
 

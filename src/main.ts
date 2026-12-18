@@ -22,6 +22,9 @@ import { migrateSettings, SCHEMA_VERSION } from './core/migrate'
 import { clampFocusSettings, parseFocusCmd, parseRemindCmd } from './core/ipc'
 import { FocusService } from './focusService'
 import { ReminderService } from './reminderService'
+import { SystemService } from './systemService'
+import { installProcessHandlers, log, logFolder, markSessionEnd, markSessionStart, watchWindow } from './crashRecovery'
+import { fitBounds, homeOf, resolveHome, sameRect, type DisplayInfo } from './core/display'
 import trayIconPath from '../resources/tray.ico?asset'
 import appIconPath from '../resources/icon.png?asset'
 
@@ -49,6 +52,9 @@ const bus = new EventBus<AppEvents>()
 const scheduler = new Scheduler()
 let focus: FocusService | null = null
 let reminders: ReminderService | null = null
+let system: SystemService | null = null
+installProcessHandlers()
+const crashedBefore = markSessionStart()
 let quickWin: BrowserWindow | null = null
 
 let pet: BrowserWindow | null = null
@@ -69,13 +75,8 @@ function petSize() {
   return { width: Math.round(BASE_W * s), height: Math.round(BASE_H * s) }
 }
 
-function isOnScreen(r: { x: number; y: number; width: number; height: number }) {
-  return screen.getAllDisplays().some((d) => {
-    const a = d.workArea
-    const ox = Math.min(r.x + r.width, a.x + a.width) - Math.max(r.x, a.x)
-    const oy = Math.min(r.y + r.height, a.y + a.height) - Math.max(r.y, a.y)
-    return ox > 60 && oy > 60
-  })
+function displaysInfo(): DisplayInfo[] {
+  return screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea }))
 }
 
 function defaultBounds() {
@@ -84,13 +85,39 @@ function defaultBounds() {
   return { x: wa.x + wa.width - width - 40, y: wa.y + wa.height - height - 10, width, height }
 }
 
+/** Remembers where the cat is: exact position plus which monitor it lives on. */
+function savePosition(x: number, y: number) {
+  const { width, height } = petSize()
+  store.set('position', { x, y })
+  store.set('home', homeOf({ x, y, width, height }, displaysInfo()))
+}
+
 function initialBounds() {
   const { width, height } = petSize()
   const saved = store.get('position')
-  if (saved && isOnScreen({ x: saved.x, y: saved.y, width, height })) {
-    return { x: Math.round(saved.x), y: Math.round(saved.y), width, height }
+  const ds = displaysInfo()
+  if (saved) {
+    // fitBounds keeps it as is when visible, otherwise moves it into the nearest monitor
+    const r = fitBounds({ x: Math.round(saved.x), y: Math.round(saved.y), width, height }, ds)
+    return r
   }
   return defaultBounds()
+}
+
+let displaced = false // the cat was moved away because its monitor disappeared
+/** Monitors were plugged/unplugged, rearranged or rescaled: keep the cat visible and on its own monitor. */
+function onDisplaysChanged() {
+  bus.emit('system:displays', {})
+  if (!pet || pet.isDestroyed() || drag) return
+  const size = petSize()
+  const b = pet.getBounds()
+  const ds = displaysInfo()
+  const back = displaced ? resolveHome(store.get('home'), size, ds) : null
+  const fitted = fitBounds({ x: b.x, y: b.y, width: size.width, height: size.height }, ds)
+  const target = back ?? fitted
+  if (back) displaced = false
+  else if (!sameRect(fitted, { x: b.x, y: b.y, width: size.width, height: size.height })) displaced = true
+  if (!sameRect(target, b)) { pet.setBounds(target); log('display', `cat moved to ${target.x},${target.y}`) }
 }
 
 function loadPage(win: BrowserWindow, page: 'index' | 'settings' | 'quick') {
@@ -150,6 +177,9 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
     if (out[k] !== undefined) out[k] = !!out[k]
   }
   if (out.meowStyle !== undefined && out.meowStyle !== 'custom' && !(MEOW_STYLES as readonly string[]).includes(out.meowStyle)) delete out.meowStyle
+  delete out.home // managed by the app, never by the renderer
+  if (out.fsMode !== undefined && !['off', 'quiet', 'hide'].includes(out.fsMode)) delete out.fsMode
+  for (const k of ['batterySaver', 'welcomeBack'] as const) if (out[k] !== undefined) out[k] = !!out[k]
   if (out.meowFreq !== undefined) out.meowFreq = clamp(Math.round(Number(out.meowFreq) || 0), 0, 2)
   return out
 }
@@ -166,6 +196,7 @@ function applyPatch(raw: Partial<Settings>): Settings {
   if ('quietOn' in p || 'dnd' in p || 'lang' in p || 'focusMin' in p) rebuildTrayMenu()
   if ('scale' in p) resizePet()
   if ('autoDetect' in p) syncMedia()
+  if ('fsMode' in p || 'batterySaver' in p) system?.settingsChanged()
   if ('autoLaunch' in p) applyAutoLaunch()
   if ('locked' in p || 'privacy' in p || 'lang' in p) rebuildTrayMenu()
   if ('lang' in p && settingsWin && !settingsWin.isDestroyed()) settingsWin.setTitle(t(store.get('lang'), 'win_title'))
@@ -186,7 +217,7 @@ function resizePet() {
   const x = Math.round(b.x + b.width / 2 - width / 2)
   const y = Math.round(b.y + b.height - height)
   pet.setBounds({ x, y, width, height })
-  store.set('position', { x, y })
+  savePosition(x, y)
 }
 
 function applyAutoLaunch() {
@@ -220,6 +251,8 @@ function createPet() {
   pet.setAlwaysOnTop(true, 'screen-saver') // stays above borderless-fullscreen games
   pet.setIgnoreMouseEvents(true, { forward: true }) // renderer toggles this on hover (click-through by default)
   loadPage(pet, 'index')
+  watchWindow(pet, 'cat window')
+  pet.webContents.on('did-finish-load', () => { if (system && pet && !pet.isDestroyed()) pet.webContents.send('system', system.view()) })
   pet.once('ready-to-show', () => pet?.showInactive())
   pet.on('show', () => notifyVisible(true))
   pet.on('hide', () => notifyVisible(false))
@@ -237,6 +270,7 @@ function toggleVisible() {
   pet.isVisible() ? pet.hide() : pet.showInactive()
 }
 
+let hiddenBySystem = false // the cat was hidden because a full-screen app is running
 let ignoreNow = true
 function applyIgnore() {
   if (pet && !pet.isDestroyed()) pet.setIgnoreMouseEvents(ignoreNow, ignoreNow ? { forward: true } : undefined)
@@ -263,7 +297,8 @@ function resetPosition() {
   if (!pet) return
   const b = defaultBounds()
   pet.setBounds(b)
-  store.set('position', { x: b.x, y: b.y })
+  savePosition(b.x, b.y)
+  displaced = false
   pet.showInactive()
 }
 
@@ -281,6 +316,7 @@ setInterval(() => {
 // display scaling work: we send it relative to the pet window's top-left corner.
 
 let pollMs = 16
+function setPollRate(ms: number) { if (ms === pollMs) return; pollMs = ms; if (pollTimer) startPoll() }
 let pollTimer: NodeJS.Timeout | null = null
 let lastCur = { x: -1e9, y: -1e9 }
 
@@ -318,7 +354,10 @@ function stopDrag(save = true) {
   drag = null
   if (save && pet) {
     const b = pet.getBounds()
-    store.set('position', { x: b.x, y: b.y }) // remembered for the next launch
+    const fit = fitBounds(b, displaysInfo()) // never leave the cat parked on a place nobody can see
+    if (!sameRect(fit, b)) pet.setBounds(fit)
+    displaced = false
+    savePosition(fit.x, fit.y) // remembered for the next launch
   }
 }
 
@@ -327,26 +366,30 @@ function stopDrag(save = true) {
 /** Quick Actions panel: small frameless window near the cursor (tray click / right-click on the cat). */
 function toggleQuick() {
   if (quickWin && !quickWin.isDestroyed() && quickWin.isVisible()) { quickWin.hide(); return }
-  const W = 330, H = 640
+  const W = 340, H = 700
   if (!quickWin || quickWin.isDestroyed()) {
     quickWin = new BrowserWindow({
       width: W, height: H, show: false, frame: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
       skipTaskbar: true, alwaysOnTop: true, backgroundColor: '#17181c', icon: nativeImage.createFromPath(appIconPath), webPreferences: webPrefs()
     })
     quickWin.setMenu(null)
+    watchWindow(quickWin, 'quick panel')
+    quickWin.setAlwaysOnTop(true, 'screen-saver') // same level as the cat window, otherwise the cat covers the panel
     quickWin.on('blur', () => { if (quickWin && !quickWin.isDestroyed() && !quickWin.webContents.isDevToolsOpened()) quickWin.hide() })
     quickWin.on('closed', () => { quickWin = null })
     loadPage(quickWin, 'quick')
   }
   const pt = screen.getCursorScreenPoint()
   const wa = screen.getDisplayNearestPoint(pt).workArea
-  const h = Math.min(H, wa.height)
+  const h = Math.min(H, wa.height - 16)
   quickWin.setBounds({
     width: W, height: h,
     x: Math.min(Math.max(pt.x - W / 2, wa.x + 8), wa.x + wa.width - W - 8),
     y: Math.min(Math.max(pt.y - h - 12 < wa.y ? pt.y + 12 : pt.y - h - 12, wa.y + 8), wa.y + wa.height - h - 8)
   })
   quickWin.show()
+  quickWin.setAlwaysOnTop(true, 'screen-saver')
+  quickWin.moveTop()
   quickWin.focus()
 }
 
@@ -357,10 +400,10 @@ function openSettings() {
     return
   }
   settingsWin = new BrowserWindow({
-    width: 580,
-    height: 800,
-    minWidth: 480,
-    minHeight: 560,
+    width: 900,
+    height: 680,
+    minWidth: 640,
+    minHeight: 480,
     title: t(store.get('lang'), 'win_title'),
     backgroundColor: '#17181c',
     autoHideMenuBar: true,
@@ -368,6 +411,7 @@ function openSettings() {
     webPreferences: webPrefs()
   })
   settingsWin.setMenu(null)
+  watchWindow(settingsWin, 'settings')
   loadPage(settingsWin, 'settings')
   settingsWin.on('closed', () => { settingsWin = null })
 }
@@ -454,6 +498,10 @@ if (!app.requestSingleInstanceLock()) {
     lockDownNetwork()
     createPet()
     createTray()
+    if (crashedBefore) log('session', 'recovered after an unclean exit')
+    screen.on('display-added', onDisplaysChanged)
+    screen.on('display-removed', onDisplaysChanged)
+    screen.on('display-metrics-changed', onDisplaysChanged)
     applyAutoLaunch()
     startPoll()
 
@@ -477,6 +525,12 @@ if (!app.requestSingleInstanceLock()) {
       const c = parseRemindCmd(raw, Date.now())
       return c && reminders ? reminders.cmd(c) : reminders?.view()
     })
+    system = new SystemService(bus, scheduler, () => store.store, sendAll, (hidden) => {
+      if (!pet || pet.isDestroyed()) return
+      if (hidden) { if (pet.isVisible()) { hiddenBySystem = true; pet.hide() } }
+      else if (hiddenBySystem) { hiddenBySystem = false; pet.showInactive() }
+    }, setPollRate)
+    ipcMain.on('app:openLogs', () => { void shell.openPath(logFolder()) })
     ipcMain.on('quick:open', () => toggleQuick())
     ipcMain.on('quick:action', (_e, a: unknown) => {
       if (a === 'settings') { quickWin?.hide(); openSettings() }
@@ -560,6 +614,8 @@ if (!app.requestSingleInstanceLock()) {
     stopInput()
     stopPoll()
     mediaWatcher.stop()
+    system?.dispose()
     scheduler.dispose()
+    markSessionEnd()
   })
 }

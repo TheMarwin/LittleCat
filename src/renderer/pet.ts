@@ -1,7 +1,7 @@
 // Pet window entry: wires settings, input, audio and the cat together, runs the render loop and
 // handles the "click-through except on the cat" behaviour.
 import './style.css'
-import { BASE_W, resolveCoat, type FocusView, type MediaKind, type Settings } from '../shared/types'
+import { BASE_W, resolveCoat, type FocusView, type MediaKind, type Settings, type SystemView } from '../shared/types'
 import { Companion, type Context, type Personality } from '../core/companion'
 import { EventBus } from '../core/eventBus'
 import type { AppEvents } from '../core/events'
@@ -120,7 +120,7 @@ api.onSay((m) => {
   if (m.chime && settings) sfx.chime(Math.max(0.35, settings.volume))
   if (m.bubble) {
     if (m.text) sayText(m.text)
-    else say(m.kind === 'focus-done' ? 'say_focus_done' : 'say_break_done', true)
+    else say(m.kind === 'welcome' ? 'say_welcome' : m.kind === 'focus-done' ? 'say_focus_done' : 'say_break_done', true)
   }
 })
 // a tired cat sometimes says so (rarely, and only when speech bubbles are on)
@@ -292,11 +292,17 @@ api.onMouse((m) => {
 window.addEventListener('dblclick', (e) => { if (hitKind(e.target) === 'body' && cat.state !== 'sleep') api.openSettings() })
 lockBtn.addEventListener('click', () => { void api.setSettings({ locked: !settings.locked }) })
 
+// ── Windows state: battery saver, lock screen, full-screen apps ──
+let sys: SystemView = { frameMs: 0, mute: false, locked: false, onBattery: false, fullscreen: false }
+api.onSystem((v) => { sys = v; sfx.setMuted(v.mute); if (v.mute) sfx.stopPurr() })
+
 // ── render loop ──
 let last = performance.now()
 function frame(now: number) {
   requestAnimationFrame(frame)
   if (!visible || !settings) return                 // hidden: no animation, no eye-tracking maths
+  if (sys.frameMs < 0) return                         // screen locked: nothing to animate
+  if (sys.frameMs > 0 && now - last < sys.frameMs - 2) return // battery saver
   if (cat.state === 'sleep' && now - last < 66) return // ~15 fps while asleep
   const dt = Math.min(0.05, (now - last) / 1000)
   last = now

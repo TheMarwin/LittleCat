@@ -16,6 +16,22 @@ export class Sfx {
   private voices: Array<{ src: AudioBufferSourceNode; g: GainNode; end: number; code: number }> = []
   private random = true
 
+  private masterG: GainNode | null = null
+  private muted = false
+  /** Everything audible goes through one master gain, so full-screen apps / lock screen can silence the cat at once. */
+  private dest(ctx: AudioContext): AudioNode {
+    if (!this.masterG) {
+      this.masterG = ctx.createGain()
+      this.masterG.gain.value = this.muted ? 0 : 1
+      this.masterG.connect(ctx.destination)
+    }
+    return this.masterG
+  }
+  setMuted(m: boolean) {
+    this.muted = m
+    if (this.masterG && this.ctx) this.masterG.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.04)
+  }
+
   private ensure(): AudioContext {
     if (!this.ctx) this.ctx = new AudioContext()
     if (this.ctx.state === 'suspended') void this.ctx.resume()
@@ -80,7 +96,7 @@ export class Sfx {
     if (this.profile.startsWith('pack:')) { this.playPack(ctx, volume, code); return }
     const big = code === 57 || code === 28 || code === 14 // space / enter / backspace sound deeper
     const t = ctx.currentTime
-    const out = ctx.destination
+    const out = this.dest(ctx)
     switch (this.profile) {
       case 'blue': this.blue(ctx, t, volume, big, out); break
       case 'brown': this.brown(ctx, t, volume, big, out); break
@@ -128,7 +144,7 @@ export class Sfx {
     g.gain.setValueAtTime(volume, now + dur - rel)
     g.gain.linearRampToValueAtTime(0, now + dur)
     src.buffer = k.buf
-    src.connect(g).connect(ctx.destination)
+    src.connect(g).connect(this.dest(ctx))
     src.start(now, k.s, dur)
     this.voices.push({ src, g, end: now + dur, code })
   }
@@ -268,7 +284,7 @@ export class Sfx {
     lfo.connect(lg).connect(amp.gain)
     const master = ctx.createGain(); master.gain.value = 0
     master.gain.setTargetAtTime(volume * 0.4, ctx.currentTime, 0.08)
-    src.connect(lp).connect(amp).connect(master).connect(ctx.destination)
+    src.connect(lp).connect(amp).connect(master).connect(this.dest(ctx))
     src.start(); lfo.start()
     this.purr = { src, lfo, master }
   }
@@ -355,9 +371,9 @@ export class Sfx {
       const tl = ctx.createOscillator(); tl.frequency.value = m.tr
       const tl2 = ctx.createGain(); tl2.gain.value = 0.5
       tl.connect(tl2).connect(tg.gain)
-      env.connect(tg).connect(ctx.destination)
+      env.connect(tg).connect(this.dest(ctx))
       tl.start(t0); tl.stop(t2 + 0.1)
-    } else env.connect(ctx.destination)
+    } else env.connect(this.dest(ctx))
     src.start(t0); vib.start(t0); nz.start(t0)
     const end = t2 + 0.12
     src.stop(end); vib.stop(end); nz.stop(end)
@@ -376,7 +392,7 @@ export class Sfx {
     if (!buf) { this.meow(volume, 'classic'); return }
     const src = ctx.createBufferSource(); src.buffer = buf
     const g = ctx.createGain(); g.gain.value = Math.min(1, volume)
-    src.connect(g).connect(ctx.destination)
+    src.connect(g).connect(this.dest(ctx))
     src.start()
     src.stop(ctx.currentTime + Math.min(buf.duration, 4))
   }
@@ -386,8 +402,8 @@ export class Sfx {
     if (volume <= 0) return
     const ctx = this.ensure()
     const t = ctx.currentTime
-    this.burst(ctx, t, 0.55, 'highpass', 3200, 0.7, volume * 0.35, ctx.destination)
-    this.burst(ctx, t + 0.02, 0.5, 'bandpass', 6500, 1.2, volume * 0.25, ctx.destination)
+    this.burst(ctx, t, 0.55, 'highpass', 3200, 0.7, volume * 0.35, this.dest(ctx))
+    this.burst(ctx, t + 0.02, 0.5, 'bandpass', 6500, 1.2, volume * 0.25, this.dest(ctx))
   }
 
   /** Low angry growl while the tail is held. */
@@ -405,7 +421,7 @@ export class Sfx {
     const master = ctx.createGain(); master.gain.value = 0
     master.gain.setTargetAtTime(volume * 0.22, ctx.currentTime, 0.1)
     o1.connect(lp); o2.connect(lp)
-    lp.connect(am).connect(master).connect(ctx.destination)
+    lp.connect(am).connect(master).connect(this.dest(ctx))
     o1.start(); o2.start(); lfo.start()
     this.growl = { o1, o2, lfo, master }
   }
@@ -423,6 +439,6 @@ export class Sfx {
     if (volume <= 0) return
     const ctx = this.ensure()
     const t = ctx.currentTime
-    for (const [i, f] of [660, 880].entries()) this.tone(ctx, t + i * 0.16, 'sine', f, f, 0.55, Math.min(1, volume) * 0.22, ctx.destination)
+    for (const [i, f] of [660, 880].entries()) this.tone(ctx, t + i * 0.16, 'sine', f, f, 0.55, Math.min(1, volume) * 0.22, this.dest(ctx))
   }
 }

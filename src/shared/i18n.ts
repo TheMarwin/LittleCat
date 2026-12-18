@@ -178,7 +178,26 @@ const EN = {
   break_every: 'Remind me after',
   break_snooze: 'Snooze for',
   say_enough: 'Okay, that\'s enough petting!',
-  say_melt: 'Purrrr…'
+  say_melt: 'Purrrr…',
+  tab_look: 'Cat appearance',
+  tab_behavior: 'Behaviour & companion',
+  tab_focus: 'Focus & statistics',
+  tab_remind: 'Reminders & notifications',
+  tab_sound: 'Sound & voice',
+  tab_general: 'General & privacy',
+  sec_sysint: 'System integration',
+  fs_mode: 'When a full-screen app is running (game, video, presentation)',
+  fs_off: 'Do nothing',
+  fs_quiet: 'Stay quiet (no sounds or notifications)',
+  fs_hide: 'Hide the cat',
+  fs_hint: 'Detected through the Windows "busy / presentation" state, nothing about what is on screen is read.',
+  batt_saver: 'Battery saver',
+  batt_hint: 'On battery power the cat animates at a lower frame rate. While the screen is locked it rests completely.',
+  welcome_on: 'Greet me when I come back after a long break',
+  logs_row: 'Error log',
+  logs_hint: 'Stored only on this PC. It never contains keystrokes or typed text.',
+  open_logs: 'Open log folder',
+  say_welcome: 'Welcome back!'
 }
 export type Key = keyof typeof EN
 type Dict = Record<Key, string>
@@ -345,7 +364,26 @@ const FA: Dict = {
   break_every: 'یادآوری بعد از',
   break_snooze: 'تعویق به مدت',
   say_enough: 'خب دیگه بسه نوازش!',
-  say_melt: 'خررر…'
+  say_melt: 'خررر…',
+  tab_look: 'ظاهر گربه',
+  tab_behavior: 'رفتار و همدم',
+  tab_focus: 'تمرکز و آمار',
+  tab_remind: 'یادآور و اعلان‌ها',
+  tab_sound: 'صدا و میو',
+  tab_general: 'عمومی و حریم خصوصی',
+  sec_sysint: 'یکپارچگی با سیستم',
+  fs_mode: 'وقتی برنامه تمام‌صفحه اجراست (بازی، ویدیو، ارائه)',
+  fs_off: 'کاری نکن',
+  fs_quiet: 'ساکت بمان (بدون صدا و اعلان)',
+  fs_hide: 'گربه را پنهان کن',
+  fs_hint: 'از «حالت مشغول/ارائه» ویندوز تشخیص داده می‌شود؛ هیچ چیزی از محتوای صفحه خوانده نمی‌شود.',
+  batt_saver: 'صرفه‌جویی باتری',
+  batt_hint: 'وقتی لپ‌تاپ روی باتری است گربه با نرخ فریم کمتر انیمیت می‌شود. هنگام قفل بودن صفحه کامل استراحت می‌کند.',
+  welcome_on: 'بعد از استراحت طولانی خوشامد بگو',
+  logs_row: 'گزارش خطا',
+  logs_hint: 'فقط روی همین کامپیوتر ذخیره می‌شود و هرگز شامل کلیدها یا متن تایپ‌شده نیست.',
+  open_logs: 'باز کردن پوشه‌ی گزارش‌ها',
+  say_welcome: 'خوش برگشتی!'
 }
 
 const ES: Dict = {
@@ -510,7 +548,26 @@ const ES: Dict = {
   break_every: 'Recordar después de',
   break_snooze: 'Posponer durante',
   say_enough: '¡Vale, ya basta de caricias!',
-  say_melt: 'Purrrr…'
+  say_melt: 'Purrrr…',
+  tab_look: 'Aspecto del gato',
+  tab_behavior: 'Comportamiento y compañero',
+  tab_focus: 'Concentración y estadísticas',
+  tab_remind: 'Recordatorios y notificaciones',
+  tab_sound: 'Sonido y voz',
+  tab_general: 'General y privacidad',
+  sec_sysint: 'Integración con el sistema',
+  fs_mode: 'Cuando hay una app a pantalla completa (juego, vídeo, presentación)',
+  fs_off: 'No hacer nada',
+  fs_quiet: 'Guardar silencio (sin sonidos ni notificaciones)',
+  fs_hide: 'Ocultar al gato',
+  fs_hint: 'Se detecta mediante el estado «ocupado / presentación» de Windows; no se lee nada de lo que hay en pantalla.',
+  batt_saver: 'Ahorro de batería',
+  batt_hint: 'Con batería el gato se anima a menos fotogramas. Con la pantalla bloqueada descansa por completo.',
+  welcome_on: 'Saludarme al volver tras una pausa larga',
+  logs_row: 'Registro de errores',
+  logs_hint: 'Solo se guarda en este PC. Nunca contiene pulsaciones ni texto escrito.',
+  open_logs: 'Abrir carpeta de registros',
+  say_welcome: '¡Bienvenido de nuevo!'
 }
 
 const RU: Dict = {
@@ -675,7 +732,26 @@ const RU: Dict = {
   break_every: 'Напомнить через',
   break_snooze: 'Отложить на',
   say_enough: 'Всё, хватит гладить!',
-  say_melt: 'Мурррр…'
+  say_melt: 'Мурррр…',
+  tab_look: 'Внешний вид кота',
+  tab_behavior: 'Поведение и компаньон',
+  tab_focus: 'Фокус и статистика',
+  tab_remind: 'Напоминания и уведомления',
+  tab_sound: 'Звук и голос',
+  tab_general: 'Общие и конфиденциальность',
+  sec_sysint: 'Интеграция с системой',
+  fs_mode: 'Когда запущено полноэкранное приложение (игра, видео, презентация)',
+  fs_off: 'Ничего не делать',
+  fs_quiet: 'Не шуметь (без звуков и уведомлений)',
+  fs_hide: 'Скрывать кота',
+  fs_hint: 'Определяется по состоянию Windows «занят / презентация»; содержимое экрана не читается.',
+  batt_saver: 'Экономия батареи',
+  batt_hint: 'От батареи кот анимируется с меньшей частотой кадров. При заблокированном экране он полностью отдыхает.',
+  welcome_on: 'Приветствовать после долгого перерыва',
+  logs_row: 'Журнал ошибок',
+  logs_hint: 'Хранится только на этом ПК. Никогда не содержит нажатий клавиш и набранного текста.',
+  open_logs: 'Открыть папку журнала',
+  say_welcome: 'С возвращением!'
 }
 
 const ZH: Dict = {
@@ -840,7 +916,26 @@ const ZH: Dict = {
   break_every: '多久后提醒',
   break_snooze: '推迟时长',
   say_enough: '好啦，别摸啦！',
-  say_melt: '呼噜噜…'
+  say_melt: '呼噜噜…',
+  tab_look: '猫咪外观',
+  tab_behavior: '行为与伙伴',
+  tab_focus: '专注与统计',
+  tab_remind: '提醒与通知',
+  tab_sound: '声音与叫声',
+  tab_general: '常规与隐私',
+  sec_sysint: '系统集成',
+  fs_mode: '当全屏应用运行时（游戏、视频、演示）',
+  fs_off: '不做任何处理',
+  fs_quiet: '保持安静（无声音和通知）',
+  fs_hide: '隐藏猫咪',
+  fs_hint: '通过 Windows 的“忙碌/演示”状态检测，不会读取屏幕上的任何内容。',
+  batt_saver: '节能模式',
+  batt_hint: '使用电池时，猫咪以较低帧率动画。锁屏时完全休息。',
+  welcome_on: '长时间离开后回来时问候我',
+  logs_row: '错误日志',
+  logs_hint: '仅保存在本机，绝不包含按键或输入的文字。',
+  open_logs: '打开日志文件夹',
+  say_welcome: '欢迎回来！'
 }
 
 const AR: Dict = {
@@ -1005,7 +1100,26 @@ const AR: Dict = {
   break_every: 'ذكّرني بعد',
   break_snooze: 'مدة التأجيل',
   say_enough: 'حسنًا، يكفي مداعبة!',
-  say_melt: 'خررر…'
+  say_melt: 'خررر…',
+  tab_look: 'مظهر القطة',
+  tab_behavior: 'السلوك والرفيق',
+  tab_focus: 'التركيز والإحصاءات',
+  tab_remind: 'التذكيرات والإشعارات',
+  tab_sound: 'الصوت والمواء',
+  tab_general: 'عام والخصوصية',
+  sec_sysint: 'التكامل مع النظام',
+  fs_mode: 'عند تشغيل تطبيق بملء الشاشة (لعبة، فيديو، عرض تقديمي)',
+  fs_off: 'لا تفعل شيئًا',
+  fs_quiet: 'التزم الصمت (بلا أصوات أو إشعارات)',
+  fs_hide: 'أخفِ القطة',
+  fs_hint: 'يُكتشف عبر حالة «مشغول / عرض تقديمي» في ويندوز، ولا تُقرأ أي محتويات من الشاشة.',
+  batt_saver: 'توفير البطارية',
+  batt_hint: 'عند العمل على البطارية تتحرك القطة بمعدل إطارات أقل. وعند قفل الشاشة ترتاح تمامًا.',
+  welcome_on: 'رحّب بي عند عودتي بعد استراحة طويلة',
+  logs_row: 'سجل الأخطاء',
+  logs_hint: 'يُحفظ على هذا الجهاز فقط ولا يحتوي أبدًا على ضغطات المفاتيح أو النص المكتوب.',
+  open_logs: 'فتح مجلد السجل',
+  say_welcome: 'أهلًا بعودتك!'
 }
 
 const FR: Dict = {
@@ -1170,7 +1284,26 @@ const FR: Dict = {
   break_every: 'Me rappeler après',
   break_snooze: 'Reporter de',
   say_enough: 'Bon, ça suffit les caresses !',
-  say_melt: 'Rrrrron…'
+  say_melt: 'Rrrrron…',
+  tab_look: 'Apparence du chat',
+  tab_behavior: 'Comportement et compagnon',
+  tab_focus: 'Concentration et statistiques',
+  tab_remind: 'Rappels et notifications',
+  tab_sound: 'Son et voix',
+  tab_general: 'Général et confidentialité',
+  sec_sysint: 'Intégration au système',
+  fs_mode: 'Quand une appli plein écran tourne (jeu, vidéo, présentation)',
+  fs_off: 'Ne rien faire',
+  fs_quiet: 'Rester silencieux (sans sons ni notifications)',
+  fs_hide: 'Cacher le chat',
+  fs_hint: 'Détecté via l’état « occupé / présentation » de Windows ; rien de ce qui est à l’écran n’est lu.',
+  batt_saver: 'Économie de batterie',
+  batt_hint: 'Sur batterie, le chat s’anime à fréquence réduite. Écran verrouillé, il se repose complètement.',
+  welcome_on: 'Me saluer après une longue pause',
+  logs_row: 'Journal d’erreurs',
+  logs_hint: 'Stocké uniquement sur ce PC. Ne contient jamais de frappes ni de texte saisi.',
+  open_logs: 'Ouvrir le dossier des journaux',
+  say_welcome: 'Bon retour !'
 }
 
 const DE: Dict = {
@@ -1335,7 +1468,26 @@ const DE: Dict = {
   break_every: 'Erinnere mich nach',
   break_snooze: 'Aufschieben um',
   say_enough: 'Okay, genug gestreichelt!',
-  say_melt: 'Schnurrrr…'
+  say_melt: 'Schnurrrr…',
+  tab_look: 'Aussehen der Katze',
+  tab_behavior: 'Verhalten & Begleiter',
+  tab_focus: 'Fokus & Statistik',
+  tab_remind: 'Erinnerungen & Benachrichtigungen',
+  tab_sound: 'Ton & Stimme',
+  tab_general: 'Allgemein & Datenschutz',
+  sec_sysint: 'Systemintegration',
+  fs_mode: 'Wenn eine Vollbild-App läuft (Spiel, Video, Präsentation)',
+  fs_off: 'Nichts tun',
+  fs_quiet: 'Still bleiben (keine Töne oder Benachrichtigungen)',
+  fs_hide: 'Katze ausblenden',
+  fs_hint: 'Erkannt über den Windows-Status „beschäftigt / Präsentation“; vom Bildschirminhalt wird nichts gelesen.',
+  batt_saver: 'Akkusparmodus',
+  batt_hint: 'Im Akkubetrieb animiert die Katze mit niedrigerer Bildrate. Bei gesperrtem Bildschirm ruht sie ganz.',
+  welcome_on: 'Mich nach einer langen Pause begrüßen',
+  logs_row: 'Fehlerprotokoll',
+  logs_hint: 'Nur auf diesem PC gespeichert. Enthält nie Tastenanschläge oder getippten Text.',
+  open_logs: 'Protokollordner öffnen',
+  say_welcome: 'Willkommen zurück!'
 }
 
 const PT: Dict = {
@@ -1500,7 +1652,26 @@ const PT: Dict = {
   break_every: 'Lembrar após',
   break_snooze: 'Adiar por',
   say_enough: 'Ok, chega de carinho!',
-  say_melt: 'Purrrr…'
+  say_melt: 'Purrrr…',
+  tab_look: 'Aparência do gato',
+  tab_behavior: 'Comportamento e companheiro',
+  tab_focus: 'Foco e estatísticas',
+  tab_remind: 'Lembretes e notificações',
+  tab_sound: 'Som e voz',
+  tab_general: 'Geral e privacidade',
+  sec_sysint: 'Integração com o sistema',
+  fs_mode: 'Quando um app em tela cheia está em execução (jogo, vídeo, apresentação)',
+  fs_off: 'Não fazer nada',
+  fs_quiet: 'Ficar em silêncio (sem sons nem notificações)',
+  fs_hide: 'Esconder o gato',
+  fs_hint: 'Detectado pelo estado «ocupado / apresentação» do Windows; nada do que está na tela é lido.',
+  batt_saver: 'Economia de bateria',
+  batt_hint: 'Na bateria, o gato anima com taxa de quadros menor. Com a tela bloqueada, ele descansa por completo.',
+  welcome_on: 'Cumprimentar-me ao voltar de uma pausa longa',
+  logs_row: 'Registro de erros',
+  logs_hint: 'Guardado apenas neste PC. Nunca contém teclas pressionadas nem texto digitado.',
+  open_logs: 'Abrir pasta de registros',
+  say_welcome: 'Bem-vindo de volta!'
 }
 
 const TR: Dict = {
@@ -1665,7 +1836,26 @@ const TR: Dict = {
   break_every: 'Şu kadar sonra hatırlat',
   break_snooze: 'Erteleme süresi',
   say_enough: 'Tamam, sevmek yeter!',
-  say_melt: 'Purrrr…'
+  say_melt: 'Purrrr…',
+  tab_look: 'Kedi görünümü',
+  tab_behavior: 'Davranış ve arkadaş',
+  tab_focus: 'Odak ve istatistik',
+  tab_remind: 'Hatırlatıcılar ve bildirimler',
+  tab_sound: 'Ses ve miyav',
+  tab_general: 'Genel ve gizlilik',
+  sec_sysint: 'Sistem entegrasyonu',
+  fs_mode: 'Tam ekran uygulama çalışırken (oyun, video, sunum)',
+  fs_off: 'Hiçbir şey yapma',
+  fs_quiet: 'Sessiz kal (ses ve bildirim yok)',
+  fs_hide: 'Kediyi gizle',
+  fs_hint: 'Windows’un “meşgul / sunum” durumundan algılanır; ekrandaki hiçbir şey okunmaz.',
+  batt_saver: 'Pil tasarrufu',
+  batt_hint: 'Pildeyken kedi daha düşük kare hızıyla canlanır. Ekran kilitliyken tamamen dinlenir.',
+  welcome_on: 'Uzun bir aradan dönünce beni karşıla',
+  logs_row: 'Hata günlüğü',
+  logs_hint: 'Yalnızca bu bilgisayarda saklanır. Hiçbir zaman tuş vuruşu veya yazılan metin içermez.',
+  open_logs: 'Günlük klasörünü aç',
+  say_welcome: 'Tekrar hoş geldin!'
 }
 
 const TABLE: Record<Lang, Dict> = { en: EN, fa: FA, es: ES, ru: RU, zh: ZH, ar: AR, fr: FR, de: DE, pt: PT, tr: TR }

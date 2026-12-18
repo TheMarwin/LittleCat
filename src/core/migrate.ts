@@ -2,13 +2,15 @@
 //  • `schemaVersion` is stored in the settings; migrations run in order and never drop user data
 //  • unknown keys are kept out, missing keys are filled from the defaults
 //  • values of the wrong type fall back to the default instead of breaking the app
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 
 export interface Migration { to: number; up(s: Record<string, unknown>): Record<string, unknown> }
 
 /** v1 → v2: introduced the focus / companion settings (all new keys come from the defaults). */
 export const MIGRATIONS: Migration[] = [
-  { to: 2, up: (s) => s }
+  { to: 2, up: (s) => s },
+  /** v2 → v3: system integration settings (fsMode, batterySaver, welcomeBack, home) come from the defaults. */
+  { to: 3, up: (s) => s }
 ]
 
 function sameType(a: unknown, b: unknown): boolean {

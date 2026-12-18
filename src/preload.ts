@@ -36,6 +36,8 @@ const api: PetApi = {
   onSay: (cb) => { ipcRenderer.on('say', (_e, m) => cb(m)) },
   clearFocusHistory: () => ipcRenderer.invoke('focus:clear'),
   healClicks: () => ipcRenderer.send('pet:heal'),
+  onSystem: (cb) => { ipcRenderer.on('system', (_e, v) => cb(v)) },
+  openLogs: () => ipcRenderer.send('app:openLogs'),
   quit: () => ipcRenderer.send('app:quit')
 }
 

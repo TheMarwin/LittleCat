@@ -84,6 +84,8 @@ export function installShim() {
     clearMeows: async () => {},
     getMeow: async () => null,
     openGithub: () => { window.open('https://github.com/TheMarwin/LittleCat', '_blank') },
+    onSystem: () => {},
+    openLogs: () => {},
     quit: () => {}
   }
 

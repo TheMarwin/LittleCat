@@ -20,6 +20,11 @@ export interface AppEvents {
   'system:resume': { sleptMs: number }
   'system:lock': Record<string, never>
   'system:unlock': Record<string, never>
+  'system:power': { onBattery: boolean }
+  'system:fullscreen': { on: boolean }
+  'system:idle': Record<string, never>
+  'system:active': { awayMs: number }
+  'system:displays': Record<string, never>
   'companion:mood-changed': { mood: Mood; previous: Mood }
   'companion:behavior-changed': { behavior: string }
   'companion:interaction': { kind: 'pet' | 'poke' | 'tail' }
