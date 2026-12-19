@@ -21,11 +21,34 @@ export type KbStyle = 'compact' | 'gaming' | 'retro' | 'round'
 export type MouseStyle = 'modern' | 'gaming' | 'retro'
 export interface SoundPackInfo { id: string; name: string }
 
+// ── Character Studio (1.4.0): accessories drawn on the cat ──
+export const HATS = ['none', 'party', 'beanie', 'crown', 'santa', 'bow'] as const
+export const GLASSES = ['none', 'round', 'sun', 'heart'] as const
+export const NECKS = ['none', 'scarf', 'bowtie', 'collar'] as const
+export const CLOTHES = ['none', 'tee', 'stripes', 'hoodie'] as const
+export type Hat = (typeof HATS)[number]
+export type Glasses = (typeof GLASSES)[number]
+export type Neck = (typeof NECKS)[number]
+export type Cloth = (typeof CLOTHES)[number]
+export interface Outfit { hat: Hat; glasses: Glasses; neck: Neck; cloth: Cloth; accColor: string }
+/** A saved look: colours + accessories + keyboard/mouse style. Shareable as a small JSON file. */
+export interface Character extends Outfit { name: string; coat: Coat; kbStyle: KbStyle; mouseStyle: MouseStyle }
+export const DEFAULT_OUTFIT: Outfit = { hat: 'none', glasses: 'none', neck: 'none', cloth: 'none', accColor: '#e5546e' }
+export const MAX_CHARACTERS = 12
+
 export type SizePreset = 'mini' | 'small' | 'medium' | 'large' | 'custom'
 
 export interface Settings {
   coat: string                // preset id, or "custom:<name>"
   customCoats: Coat[]
+  hat: Hat
+  glasses: Glasses
+  neck: Neck
+  cloth: Cloth
+  accColor: string
+  /** festive accessories in season (only for empty slots) */
+  seasonal: boolean
+  characters: Character[]
   draftCoat: Coat | null      // live preview while editing in the creator
   sizePreset: SizePreset
   scale: number
@@ -115,6 +138,13 @@ export const PRESETS: Record<string, Coat> = {
 export const DEFAULT_SETTINGS: Settings = {
   coat: 'black',
   customCoats: [],
+  hat: 'none',
+  glasses: 'none',
+  neck: 'none',
+  cloth: 'none',
+  accColor: '#e5546e',
+  seasonal: true,
+  characters: [],
   draftCoat: null,
   sizePreset: 'medium',
   scale: 1,
@@ -239,6 +269,8 @@ export interface PetApi {
   onVisible(cb: (v: boolean) => void): void
   setIgnoreMouse(ignore: boolean): void
   dragStart(): void
+  dragStop(): void
+  alive(): void
   reportSleeping(sleeping: boolean): void
   openSettings(): void
   resetPosition(): void
@@ -264,6 +296,8 @@ export interface PetApi {
   clearFocusHistory(): Promise<void>
   healClicks(): void
   onSystem(cb: (v: SystemView) => void): void
+  exportCharacter(c: Character): Promise<{ ok: boolean; error?: string }>
+  importCharacter(): Promise<{ ok: boolean; character?: Character; error?: string }>
   openLogs(): void
   quit(): void
 }

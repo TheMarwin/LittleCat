@@ -2,6 +2,7 @@
 // handles the "click-through except on the cat" behaviour.
 import './style.css'
 import { BASE_W, resolveCoat, type FocusView, type MediaKind, type Settings, type SystemView } from '../shared/types'
+import { effectiveOutfit } from '../core/character'
 import { Companion, type Context, type Personality } from '../core/companion'
 import { EventBus } from '../core/eventBus'
 import type { AppEvents } from '../core/events'
@@ -163,6 +164,7 @@ setInterval(() => {
 function applySettings(s: Settings) {
   settings = s
   cat.setLook(resolveCoat(s), s.kbStyle, s.mouseStyle)
+  cat.setOutfit(effectiveOutfit({ hat: s.hat, glasses: s.glasses, neck: s.neck, cloth: s.cloth, accColor: s.accColor }, s.seasonal, new Date()))
   cat.setFat(s.fat, s.faceFat)
   sfx.setRandom(s.packRandom)
   sfx.setCustomMeows(s.customMeows.map((m) => m.id), (id) => api.getMeow(id))
@@ -227,7 +229,7 @@ api.onCursor((c) => {
 // main and renderer can't drift apart.
 setInterval(() => { api.setIgnoreMouse(ignoring) }, 1000)
 window.addEventListener('contextmenu', (e) => { e.preventDefault(); if (hitKind(e.target)) api.openQuick() })
-window.addEventListener('blur', () => { dragging = false; patHeld = false; releaseTail() })
+window.addEventListener('blur', () => { patHeld = false; releaseTail() }) // the cat window is not focusable, so blur says nothing about a drag
 document.addEventListener('mouseleave', () => {
   if (dragging || patHeld || tailGrab) return
   document.body.classList.remove('hovering')
@@ -259,8 +261,9 @@ window.addEventListener('pointermove', (e) => {
   const now = performance.now()
   if (hitKind(e.target) === 'head' && now - lastPat > 80) { lastPat = now; cat.pat(headDir(e)) }
 })
-window.addEventListener('pointerup', () => { patHeld = false; dragging = false; releaseTail() })
-window.addEventListener('pointercancel', () => { patHeld = false; dragging = false; releaseTail() })
+function endPointer() { if (dragging) api.dragStop(); patHeld = false; dragging = false; releaseTail() }
+window.addEventListener('pointerup', endPointer)
+window.addEventListener('pointercancel', endPointer)
 window.addEventListener('pointerdown', () => { lastPointerDownAt = performance.now() }, true)
 
 // ── self-healing clicks ──
@@ -268,8 +271,10 @@ window.addEventListener('pointerdown', () => { lastPointerDownAt = performance.n
 // we notice through the global hook: re-create the window's input state and handle the click anyway.
 let lastPointerDownAt = -1e9
 let lastHealedBodyClick = 0
+let leftDown = false
 api.onMouse((m) => {
-  if (m.t === 'up') { dragging = false; patHeld = false; releaseTail(); return }   // never stay stuck in drag/pat
+  if (m.b === undefined || m.b === 1) { if (m.t === 'down') leftDown = true; else if (m.t === 'up') leftDown = false }
+  if (m.t === 'up') { if (dragging) api.dragStop(); dragging = false; patHeld = false; releaseTail(); return }   // never stay stuck in drag/pat
   if (m.t !== 'down' || (m.b !== undefined && m.b !== 1) || settings?.locked || !input.hasCursor) return
   const c = input.cursor
   const k = hitKind(document.elementFromPoint(c.x, c.y))
@@ -279,6 +284,9 @@ api.onMouse((m) => {
     if (lastPointerDownAt > t0 - 150) return          // the window got the click: all fine
     api.healClicks()
     cat.poke()
+    // The window never got the click, so also start the interaction ourselves: dragging is done by main
+    // from the cursor position and ends on the global mouse-up, it does not need the window to receive events.
+    if (k === 'body' && !dragging && leftDown) { dragging = true; api.dragStart() }
     if (k === 'head') {
       const r = stage.getBoundingClientRect()
       cat.pat(c.x - (r.left + r.width / 2))
@@ -295,6 +303,10 @@ lockBtn.addEventListener('click', () => { void api.setSettings({ locked: !settin
 // ── Windows state: battery saver, lock screen, full-screen apps ──
 let sys: SystemView = { frameMs: 0, mute: false, locked: false, onBattery: false, fullscreen: false }
 api.onSystem((v) => { sys = v; sfx.setMuted(v.mute); if (v.mute) sfx.stopPurr() })
+
+// heartbeat for the main-process watchdog
+setInterval(() => api.alive(), 2000)
+api.alive()
 
 // ── render loop ──
 let last = performance.now()

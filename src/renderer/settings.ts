@@ -1,7 +1,7 @@
 // Settings window UI. Every change is applied live (sent to main, saved by electron-store and
 // broadcast back to the cat window). All text goes through t() (see shared/i18n.ts).
 import './settings.css'
-import { MEOW_STYLES, PRESETS, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type FocusView, type RemindersView, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
+import { CLOTHES, DEFAULT_OUTFIT, GLASSES, HATS, MAX_CHARACTERS, MEOW_STYLES, NECKS, PRESETS, resolveCoat, type Character, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type FocusView, type RemindersView, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
 import { LANGS, isLang, isRtl, t as tr, type Key } from '../shared/i18n'
 import { Sfx } from './audio'
 import { installShim } from './api-shim'
@@ -95,6 +95,8 @@ const ICONS: Record<string, string> = {
   custom: '<path d="M4 20l4-1 11-11a2.1 2.1 0 0 0-3-3L5 16z"/><path d="M14 6l3 3"/>',
   size: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   fat: '<ellipse cx="12" cy="13" rx="8" ry="7"/><path d="M7 7L6 3l4 2M17 7l1-4-4 2"/>',
+  studio: '<path d="M4 11c0-5 3.5-7 8-7s8 2 8 7"/><path d="M3 11h18l-1 3H4z"/><circle cx="8" cy="18" r="2.4"/><circle cx="16" cy="18" r="2.4"/>',
+  chars: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>',
   kbmouse: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   sysint: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   sound: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
@@ -141,6 +143,25 @@ function render() {
     <div class="row"><input type="text" id="cname" placeholder="${esc(T('ph_name'))}" value="${esc(draft.name)}"><button class="btn" id="csave">${T('save')}</button></div>
     ${s.customCoats.length ? `<div class="hint" style="margin:8px 0 6px">${T('saved_coats')}</div><div class="chips">${customs}</div>` : ''}
   ${secClose}
+  ${secOpen('studio')}
+    ${(['hat', 'glasses', 'neck', 'cloth'] as const).map((slot) => {
+      const list = { hat: HATS, glasses: GLASSES, neck: NECKS, cloth: CLOTHES }[slot] as readonly string[]
+      const pre = { hat: 'hat_', glasses: 'gl_', neck: 'nk_', cloth: 'cl_' }[slot]
+      return `<div class="hint" style="margin-bottom:6px">${T(('st_' + slot) as Key)}</div><div class="chips" style="margin-bottom:10px">${list.map((v) =>
+        `<button class="chip ${s[slot] === v ? 'on' : ''}" data-slot="${slot}" data-v="${v}">${v === 'none' ? T('st_none') : T((pre + v) as Key)}</button>`).join('')}</div>`
+    }).join('')}
+    <div class="row"><label>${T('st_color')}</label><input type="color" id="accColor" value="${s.accColor}"></div>
+    ${toggle('seasonalOn', T('st_seasonal'), s.seasonal, T('st_seasonal_hint'))}
+    <div class="hint">${T('studio_hint')}</div>
+  ${secClose}
+
+  ${secOpen('chars')}
+    <div class="row"><input type="text" id="chName" maxlength="24" placeholder="${esc(T('ch_ph'))}"><button class="btn" id="chSave">${T('ch_save_cur')}</button></div>
+    ${s.characters.length ? s.characters.map((c, i) => `<div class="row char"><input type="text" class="chn" data-chn="${i}" maxlength="24" value="${esc(c.name)}"><span class="dot" style="background:${c.coat.fur}"></span><button class="btn ghost" data-cha="${i}">${T('ch_apply')}</button><button class="btn ghost" data-che="${i}">${T('ch_export')}</button><button class="btn ghost" data-chd="${i}" title="${esc(T('delete'))}">×</button></div>`).join('') : `<div class="hint">${T('ch_empty')}</div>`}
+    <div class="row"><button class="btn ghost" id="chImport">${T('ch_import')}</button><button class="btn ghost" id="chReset">${T('ch_reset')}</button></div>
+    <div class="hint" id="chMsg" role="status"></div>
+  ${secClose}
+
   ${secOpen('size')}
     <div class="chips" style="margin-bottom:8px">${(Object.keys(SIZE_PRESETS) as Array<keyof typeof SIZE_PRESETS>).map((k) =>
       `<button class="chip ${s.sizePreset === k ? 'on' : ''}" data-size="${k}">${T(SIZE_KEYS[k])}</button>`).join('')}</div>
@@ -397,6 +418,43 @@ function bind() {
     const list = s.customCoats.filter((c) => c.name !== name).concat(coat)
     set({ customCoats: list, coat: 'custom:' + name, draftCoat: null })
   })
+  // ── Character Studio ──
+  app.querySelectorAll<HTMLElement>('[data-slot]').forEach((b) => b.addEventListener('click', () => set({ [b.dataset.slot!]: b.dataset.v! } as Partial<Settings>)))
+  q<HTMLInputElement>('#accColor').addEventListener('input', (e) => set({ accColor: (e.target as HTMLInputElement).value }))
+  on('seasonalOn', 'seasonal')
+  const chMsg = (m: string) => { const el = app.querySelector('#chMsg'); if (el) el.textContent = m }
+  const currentCharacter = (name: string): Character => ({ name, coat: { ...resolveCoat(s), name: resolveCoat(s).name || name }, hat: s.hat, glasses: s.glasses, neck: s.neck, cloth: s.cloth, accColor: s.accColor, kbStyle: s.kbStyle, mouseStyle: s.mouseStyle })
+  const addCharacter = (c: Character) => {
+    const rest = s.characters.filter((x) => x.name !== c.name)
+    if (rest.length >= MAX_CHARACTERS) { chMsg(T('ch_limit')); return false }
+    set({ characters: [...rest, c] }); return true
+  }
+  const applyCharacter = (c: Character) => {
+    const presetId = Object.keys(PRESETS).find((id) => JSON.stringify(PRESETS[id]) === JSON.stringify(c.coat))
+    const coatPatch = presetId
+      ? { coat: presetId, draftCoat: null }
+      : { coat: 'custom:' + c.coat.name, customCoats: s.customCoats.filter((x) => x.name !== c.coat.name).concat(c.coat), draftCoat: null }
+    set({ ...coatPatch, hat: c.hat, glasses: c.glasses, neck: c.neck, cloth: c.cloth, accColor: c.accColor, kbStyle: c.kbStyle, mouseStyle: c.mouseStyle })
+  }
+  q('#chSave').addEventListener('click', () => {
+    const name = q<HTMLInputElement>('#chName').value.trim()
+    if (!name) { q<HTMLInputElement>('#chName').focus(); return }
+    addCharacter(currentCharacter(name))
+  })
+  app.querySelectorAll<HTMLElement>('[data-cha]').forEach((b) => b.addEventListener('click', () => applyCharacter(s.characters[Number(b.dataset.cha)])))
+  app.querySelectorAll<HTMLElement>('[data-che]').forEach((b) => b.addEventListener('click', () => void api.exportCharacter(s.characters[Number(b.dataset.che)]).then((r) => { if (r.ok) chMsg(T('ch_exported')); else if (r.error) chMsg(r.error) })))
+  app.querySelectorAll<HTMLElement>('[data-chd]').forEach((b) => b.addEventListener('click', () => set({ characters: s.characters.filter((_, i) => i !== Number(b.dataset.chd)) })))
+  app.querySelectorAll<HTMLInputElement>('[data-chn]').forEach((inp) => inp.addEventListener('change', () => {
+    const i = Number(inp.dataset.chn)
+    const name = inp.value.trim().slice(0, 24)
+    if (!name || s.characters.some((x, j) => j !== i && x.name === name)) { inp.value = s.characters[i].name; return }
+    set({ characters: s.characters.map((x, j) => (j === i ? { ...x, name } : x)) })
+  }))
+  q('#chImport').addEventListener('click', () => void api.importCharacter().then((r) => {
+    if (r.ok && r.character) { if (addCharacter(r.character)) chMsg(T('ch_imported')) } else if (r.error) chMsg(r.error)
+  }))
+  q('#chReset').addEventListener('click', () => set({ coat: 'black', draftCoat: null, ...DEFAULT_OUTFIT, kbStyle: 'compact', mouseStyle: 'modern' }))
+
   q('#reset').addEventListener('click', () => api.resetPosition())
   q('#quit').addEventListener('click', () => api.quit())
 }

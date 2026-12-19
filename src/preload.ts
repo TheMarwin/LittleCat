@@ -12,6 +12,8 @@ const api: PetApi = {
   onVisible: (cb) => { ipcRenderer.on('visible', (_e, v) => cb(v)) },
   setIgnoreMouse: (ignore) => ipcRenderer.send('pet:ignore', ignore),
   dragStart: () => ipcRenderer.send('pet:dragStart'),
+  dragStop: () => ipcRenderer.send('pet:dragStop'),
+  alive: () => ipcRenderer.send('pet:alive'),
   reportSleeping: (s) => ipcRenderer.send('pet:sleeping', s),
   openSettings: () => ipcRenderer.send('app:openSettings'),
   resetPosition: () => ipcRenderer.send('app:resetPosition'),
@@ -37,6 +39,8 @@ const api: PetApi = {
   clearFocusHistory: () => ipcRenderer.invoke('focus:clear'),
   healClicks: () => ipcRenderer.send('pet:heal'),
   onSystem: (cb) => { ipcRenderer.on('system', (_e, v) => cb(v)) },
+  exportCharacter: (c) => ipcRenderer.invoke('char:export', c),
+  importCharacter: () => ipcRenderer.invoke('char:import'),
   openLogs: () => ipcRenderer.send('app:openLogs'),
   quit: () => ipcRenderer.send('app:quit')
 }

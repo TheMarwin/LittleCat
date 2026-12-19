@@ -5,13 +5,14 @@
 //  • paws stretch out to each pressed key (left paw = cat's-left keys); body leans into the reach
 //  • when the real mouse moves the cat pushes its mouse around; clicks press it; wheel spins it
 //  • head pats, zone-out after 20 s, sleep after 60 s, stretch on wake
-import { BASE_H, BASE_W, PRESETS, type Coat, type KbStyle, type MediaKind, type MouseStyle } from '../shared/types'
+import { BASE_H, BASE_W, PRESETS, type Coat, type KbStyle, type MediaKind, type MouseStyle, type Outfit } from '../shared/types'
 import type { KeyInfo } from '../shared/keymap'
 import { KB, KeyboardView } from './keyboard'
 import { Particles } from './particles'
 import { InputTracker } from './input'
 import { PrivacyGuard } from './privacy'
 import { luma, shade } from './colors'
+import { clothSvg, glassesSvg, hatSvg, neckSvg } from './accessories'
 
 type Arm = 'L' | 'R' // viewer's left / right. Viewer-left = the cat's RIGHT paw (the mouse paw).
 export type CatState = 'awake' | 'zone' | 'sleep'
@@ -124,6 +125,8 @@ const TEMPLATE = `
       <ellipse cx="262" cy="320" rx="40" ry="44" id="patchB"/>
     </g>
     <ellipse cx="210" cy="252" rx="22" ry="70" class="belly"/>
+    <g id="clothG" clip-path="url(#bodyClip)" style="display:none"></g>
+    <g id="neckG" style="display:none"></g>
     <path d="M178 262 C174 292 173 318 176 340 M242 262 C246 292 247 318 244 340 M210 288 L210 342" fill="none" class="rim" stroke-width="1.6"/>
   </g>
 
@@ -214,6 +217,8 @@ const TEMPLATE = `
         <path d="M262 126 L283 120 M262 132 L285 133 M261 138 L281 146"/>
       </g>
     </g>
+    <g id="glassesG" style="display:none"></g>
+    <g id="hatG" style="display:none"></g>
     <g id="phonesG" style="display:none">
       <path d="M147 104 C141 38 279 38 273 104" fill="none" stroke="#1d1e26" stroke-width="10" stroke-linecap="round"/>
       <path d="M149 98 C145 46 275 46 271 98" fill="none" stroke="var(--eye)" stroke-width="2.2" stroke-linecap="round" opacity=".85"/>
@@ -322,6 +327,21 @@ export class Cat {
   }
 
   // ───────────── configuration ─────────────
+
+  private outfitKey = ''
+  /** Accessories (Character Studio). They are drawn in the sitting pose and hidden while the cat lies down. */
+  setOutfit(o: Outfit) {
+    const key = JSON.stringify(o)
+    if (key === this.outfitKey) return
+    this.outfitKey = key
+    const put = (id: string, svg: string) => { this.$[id].innerHTML = svg; this.$[id].style.display = svg ? '' : 'none' }
+    put('hatG', hatSvg(o.hat, o.accColor))
+    put('glassesG', glassesSvg(o.glasses))
+    put('neckG', neckSvg(o.neck, o.accColor))
+    put('clothG', clothSvg(o.cloth, o.accColor))
+    this.hasHat = o.hat !== 'none'
+  }
+  private hasHat = false
 
   /** Apply colours + keyboard/mouse looks. Preset coats keep each style's own palette; custom coats override it. */
   setLook(c: Coat, kbStyle: KbStyle, mouseStyle: MouseStyle) {
@@ -1061,6 +1081,7 @@ export class Cat {
     const pk = this.phonesK
     const ph = this.$.phonesG
     ph.style.display = pk > 0.02 ? '' : 'none'
+    this.$.hatG.style.display = this.hasHat && pk < 0.5 ? '' : 'none' // headphones and a hat do not fit together
     if (pk > 0.02) {
       ph.style.opacity = Math.min(1, pk * 1.4).toFixed(2)
       ph.setAttribute('transform', `translate(0 ${(-26 * (1 - pk)).toFixed(1)})`)

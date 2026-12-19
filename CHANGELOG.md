@@ -4,6 +4,27 @@ All notable changes to LittleCat are listed here. Each `## [x.y.z]` section beco
 
 How it works: `npm run build` (and `build:keep`) adds an automatic section for the current version from the git commits since the last tag, unless you already wrote that section by hand. Put notes for unreleased work under `## [Unreleased]` and they are moved into the next version.
 
+## [1.4.0] - 2026-12-19
+
+### Fixed
+- **The cat could not be moved after a long idle time** (it blinked out and back in, double-click still opened Settings). Causes and fixes:
+  - When Windows did not deliver the click to the cat window, the self-repair path only handled petting and double-click and never started dragging. It now starts the drag itself (the move is driven by the cursor position in the main process and ends on the global mouse-up), so moving works even if the window missed the click.
+  - The "blink" was the repair hiding and re-showing the window on the second failed click. That is now a last resort (3 failed repairs within 12 s, at most every 30 s) and is written to the log.
+  - Windows' native occlusion detection and background throttling are switched off for the cat window, which prevents the overlay from being treated as covered and going stale.
+  - A watchdog reloads the cat window if its renderer stops sending a heartbeat for 15 s.
+  - A drag can no longer get stuck when the global input hook is off or a mouse-up is lost (explicit drag-stop and a 2-minute safety limit).
+
+### Added
+- **Character Studio** (Settings → Cat appearance):
+  - Accessories drawn on the cat: 5 hats (party, beanie, crown, Santa, bow), 3 glasses (round, sunglasses, hearts), 3 neck items (scarf, bow tie, collar with bell), 3 clothes (T-shirt, stripes, hoodie) and one accessory colour. Fur, belly, eye, nose, ear and key colours were already available in the colour creator and the presets.
+  - **Saved characters**: save the whole look (colours, accessories, keyboard and mouse style) under a name, apply, rename, delete (up to 12).
+  - **Export / import** of a character as a small `.json` file with validation (format marker, size limit, only `#rrggbb` colours, unknown values fall back to defaults, markup stripped from names).
+  - **Restore default look** button (saved characters are kept).
+  - **Festive extras** (can be turned off): a Santa hat from Dec 20 to Jan 3 and a winter scarf from December to February, only in slots you left empty.
+  - Accessories are drawn in the sitting pose and hidden while the cat lies down; a hat steps aside while the headphones are shown.
+- Settings from the renderer are validated before saving (colours, accessory names, character list).
+- 5 new unit tests for character validation, file format and seasonal logic (69 in total).
+
 ## [1.3.0] - 2026-12-18
 
 ### Changed

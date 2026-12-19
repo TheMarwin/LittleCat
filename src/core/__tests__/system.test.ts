@@ -105,3 +105,43 @@ describe('crash recovery helpers', () => {
     expect(needsRotation(10)).toBe(false); expect(needsRotation(300 * 1024)).toBe(true)
   })
 })
+
+import { effectiveOutfit, parseCharacter, parseCharacterFile, parseCharacterList, parseCoat, seasonalOutfit, serializeCharacter } from '../character'
+import { DEFAULT_OUTFIT, PRESETS, type Character } from '../../shared/types'
+
+describe('Character Studio', () => {
+  const ch: Character = { name: 'Santa cat', coat: PRESETS.orange, ...DEFAULT_OUTFIT, hat: 'crown', glasses: 'sun', kbStyle: 'retro', mouseStyle: 'gaming' }
+  it('round-trips through the share file', () => {
+    const r = parseCharacterFile(serializeCharacter(ch))
+    expect(r.ok).toBe(true)
+    if (r.ok) { expect(r.character.name).toBe('Santa cat'); expect(r.character.hat).toBe('crown'); expect(r.character.coat.fur).toBe(PRESETS.orange.fur) }
+  })
+  it('rejects wrong files, bad JSON, huge files and bad colours', () => {
+    expect(parseCharacterFile('nope').ok).toBe(false)
+    expect(parseCharacterFile('{"format":"other"}').ok).toBe(false)
+    expect(parseCharacterFile('x'.repeat(30000)).ok).toBe(false)
+    const bad = JSON.parse(serializeCharacter(ch)); bad.character.coat.fur = 'red; background:url(x)'
+    expect(parseCharacterFile(JSON.stringify(bad)).ok).toBe(false)
+  })
+  it('falls back to safe values for unknown accessories and strips markup from names', () => {
+    const c = parseCharacter({ ...ch, hat: 'laser', name: '<img onerror=x>Bob', kbStyle: 'x', extra: 1 })!
+    expect(c.hat).toBe('none'); expect(c.kbStyle).toBe('compact')
+    expect(c.name.includes('<')).toBe(false)
+    expect('extra' in c).toBe(false)
+  })
+  it('validates coats and lists (dedupes names, caps the count)', () => {
+    expect(parseCoat({ ...PRESETS.black, eye: 'zzz' })).toBeNull()
+    expect(parseCoat(null)).toBeNull()
+    const list = parseCharacterList([ch, ch, { ...ch, name: 'B' }, 5], 12)
+    expect(list.map((x) => x.name)).toEqual(['Santa cat', 'B'])
+    expect(parseCharacterList(Array.from({ length: 30 }, (_, i) => ({ ...ch, name: 'c' + i })), 12)).toHaveLength(12)
+  })
+  it('adds festive accessories only in season and only into empty slots', () => {
+    expect(seasonalOutfit(new Date(2026, 11, 25)).hat).toBe('santa')
+    expect(seasonalOutfit(new Date(2026, 5, 10))).toEqual({})
+    expect(effectiveOutfit(DEFAULT_OUTFIT, true, new Date(2026, 11, 25)).hat).toBe('santa')
+    expect(effectiveOutfit({ ...DEFAULT_OUTFIT, hat: 'party' }, true, new Date(2026, 11, 25)).hat).toBe('party')
+    expect(effectiveOutfit(DEFAULT_OUTFIT, false, new Date(2026, 11, 25))).toEqual(DEFAULT_OUTFIT)
+    expect(effectiveOutfit(DEFAULT_OUTFIT, true, new Date(2026, 6, 1))).toEqual(DEFAULT_OUTFIT)
+  })
+})

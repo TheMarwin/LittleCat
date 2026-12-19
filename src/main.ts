@@ -24,6 +24,9 @@ import { FocusService } from './focusService'
 import { ReminderService } from './reminderService'
 import { SystemService } from './systemService'
 import { installProcessHandlers, log, logFolder, markSessionEnd, markSessionStart, watchWindow } from './crashRecovery'
+import { isHex, parseCharacter, parseCharacterFile, parseCharacterList, parseCoat, parseOutfit, serializeCharacter } from './core/character'
+import { MAX_CHARACTERS, type Character } from './shared/types'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { fitBounds, homeOf, resolveHome, sameRect, type DisplayInfo } from './core/display'
 import trayIconPath from '../resources/tray.ico?asset'
 import appIconPath from '../resources/icon.png?asset'
@@ -177,6 +180,15 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
     if (out[k] !== undefined) out[k] = !!out[k]
   }
   if (out.meowStyle !== undefined && out.meowStyle !== 'custom' && !(MEOW_STYLES as readonly string[]).includes(out.meowStyle)) delete out.meowStyle
+  // Character Studio: everything is validated, nothing unknown is stored
+  for (const k of ['hat', 'glasses', 'neck', 'cloth'] as const) {
+    if (out[k] !== undefined) { const o = parseOutfit({ [k]: out[k] }); out[k] = o[k] as never }
+  }
+  if (out.accColor !== undefined && !isHex(out.accColor)) delete out.accColor
+  if (out.seasonal !== undefined) out.seasonal = !!out.seasonal
+  if (out.characters !== undefined) out.characters = parseCharacterList(out.characters, MAX_CHARACTERS)
+  if (out.customCoats !== undefined) out.customCoats = (Array.isArray(out.customCoats) ? out.customCoats : []).map(parseCoat).filter((c): c is NonNullable<typeof c> => !!c).slice(0, 40)
+  if (out.draftCoat !== undefined && out.draftCoat !== null) { const c = parseCoat(out.draftCoat); if (c) out.draftCoat = c; else delete out.draftCoat }
   delete out.home // managed by the app, never by the renderer
   if (out.fsMode !== undefined && !['off', 'quiet', 'hide'].includes(out.fsMode)) delete out.fsMode
   for (const k of ['batterySaver', 'welcomeBack'] as const) if (out[k] !== undefined) out[k] = !!out[k]
@@ -270,6 +282,12 @@ function toggleVisible() {
   pet.isVisible() ? pet.hide() : pet.showInactive()
 }
 
+// Windows can treat a transparent always-on-top overlay as "covered" and stop painting/ticking it, which
+// shows up as a cat that stops reacting after a while. Turn that detection and background throttling off.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+
 let hiddenBySystem = false // the cat was hidden because a full-screen app is running
 let ignoreNow = true
 function applyIgnore() {
@@ -280,6 +298,8 @@ function applyIgnore() {
 // left the window click-through. Re-create the window's input state. A second call within 3 s means
 // the light fix didn't help, so hide/show the window as well.
 let lastHeal = 0
+let healTimes: number[] = []
+let lastHardHeal = 0
 function healClicks() {
   if (!pet || pet.isDestroyed()) return
   const now = Date.now()
@@ -289,7 +309,16 @@ function healClicks() {
   pet.setAlwaysOnTop(false)
   pet.setAlwaysOnTop(true, 'screen-saver')
   pet.moveTop()
-  if (now - lastHeal < 3000) { pet.hide(); pet.showInactive(); pet.setIgnoreMouseEvents(false) }
+  // Hiding/showing the window makes the cat blink, so it is the last resort: only when the light fix
+  // failed 3 times within 12 s, and at most every 30 s. (Dragging no longer depends on it, see pet.ts.)
+  healTimes = healTimes.filter((t) => now - t < 12000)
+  healTimes.push(now)
+  if (healTimes.length >= 3 && now - lastHardHeal > 30000) {
+    lastHardHeal = now
+    healTimes = []
+    log('heal', 'window stayed click-through, re-showing it')
+    pet.hide(); pet.showInactive(); pet.setIgnoreMouseEvents(false)
+  }
   lastHeal = now
 }
 
@@ -335,13 +364,27 @@ function stopPoll() { if (pollTimer) clearInterval(pollTimer); pollTimer = null 
 
 let drag: { dx: number; dy: number; w: number; h: number; timer: NodeJS.Timeout } | null = null
 
+// Watchdog: the cat window reports 'alive' every 2 s. Silence for 15 s while it should be running
+// means its renderer is frozen: reload it (the same rate limit as crash recovery applies).
+let lastAlive = Date.now()
+setInterval(() => {
+  if (!pet || pet.isDestroyed() || !pet.isVisible() || pet.webContents.isLoading()) { lastAlive = Date.now(); return }
+  if (Date.now() - lastAlive > 15000) {
+    lastAlive = Date.now()
+    log('watchdog', 'cat window sent no heartbeat for 15 s, reloading it')
+    pet.webContents.reloadIgnoringCache()
+  }
+}, 5000)
+
 function startDrag() {
   if (!pet) return
   stopDrag(false)
   const c = screen.getCursorScreenPoint()
   const b = pet.getBounds()
+  const started = Date.now()
   const timer = setInterval(() => {
     if (!pet || !drag) return
+    if (Date.now() - started > 120000) { stopDrag(); return } // safety: a lost mouse-up must never leave the cat glued to the cursor
     const p = screen.getCursorScreenPoint()
     pet.setBounds({ x: p.x - drag.dx, y: p.y - drag.dy, width: drag.w, height: drag.h })
   }, 8)
@@ -530,6 +573,30 @@ if (!app.requestSingleInstanceLock()) {
       if (hidden) { if (pet.isVisible()) { hiddenBySystem = true; pet.hide() } }
       else if (hiddenBySystem) { hiddenBySystem = false; pet.showInactive() }
     }, setPollRate)
+    ipcMain.handle('char:export', async (_e, raw: unknown) => {
+      try {
+        const c = parseCharacter(raw)
+        if (!c) return { ok: false, error: 'Invalid character' }
+        const parent = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined
+        const opts = { title: t(store.get('lang'), 'dlg_char_export'), defaultPath: `${c.name.replace(/[^\p{L}\p{N} ._-]/gu, '')}.littlecat-character.json`, filters: [{ name: 'LittleCat character', extensions: ['json'] }] }
+        const r = parent ? await dialog.showSaveDialog(parent, opts) : await dialog.showSaveDialog(opts)
+        if (r.canceled || !r.filePath) return { ok: false }
+        writeFileSync(r.filePath, serializeCharacter(c), 'utf8')
+        return { ok: true }
+      } catch (err) { return { ok: false, error: (err as Error).message } }
+    })
+    ipcMain.handle('char:import', async () => {
+      try {
+        const parent = settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined
+        const opts = { properties: ['openFile' as const], title: t(store.get('lang'), 'dlg_char_import'), filters: [{ name: 'LittleCat character', extensions: ['json'] }] }
+        const r = parent ? await dialog.showOpenDialog(parent, opts) : await dialog.showOpenDialog(opts)
+        if (r.canceled || !r.filePaths.length) return { ok: false }
+        const buf = readFileSync(r.filePaths[0])
+        if (buf.length > 20000) return { ok: false, error: 'File too large' }
+        const res = parseCharacterFile(buf.toString('utf8'))
+        return res.ok ? { ok: true, character: res.character as Character } : { ok: false, error: res.error }
+      } catch (err) { return { ok: false, error: (err as Error).message } }
+    })
     ipcMain.on('app:openLogs', () => { void shell.openPath(logFolder()) })
     ipcMain.on('quick:open', () => toggleQuick())
     ipcMain.on('quick:action', (_e, a: unknown) => {
@@ -575,6 +642,8 @@ if (!app.requestSingleInstanceLock()) {
       applyIgnore()
     })
     ipcMain.on('pet:dragStart', startDrag)
+    ipcMain.on('pet:dragStop', () => stopDrag())
+    ipcMain.on('pet:alive', () => { lastAlive = Date.now() })
     ipcMain.on('pet:heal', healClicks)
     ipcMain.on('pet:sleeping', (_e, sleeping: boolean) => {
       pollMs = sleeping ? 60 : 16 // fewer wake-ups while the cat sleeps
