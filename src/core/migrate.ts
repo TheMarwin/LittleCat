@@ -2,7 +2,7 @@
 //  • `schemaVersion` is stored in the settings; migrations run in order and never drop user data
 //  • unknown keys are kept out, missing keys are filled from the defaults
 //  • values of the wrong type fall back to the default instead of breaking the app
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 5
 
 export interface Migration { to: number; up(s: Record<string, unknown>): Record<string, unknown> }
 
@@ -10,7 +10,11 @@ export interface Migration { to: number; up(s: Record<string, unknown>): Record<
 export const MIGRATIONS: Migration[] = [
   { to: 2, up: (s) => s },
   /** v2 → v3: system integration settings (fsMode, batterySaver, welcomeBack, home) come from the defaults. */
-  { to: 3, up: (s) => s }
+  { to: 3, up: (s) => s },
+  /** v3 → v4: Season settings come from the defaults. */
+  { to: 4, up: (s) => s },
+  /** v4 → v5: walking, companion name, milestones and onboarding; the removed room keys are dropped. */
+  { to: 5, up: (s) => s }
 ]
 
 function sameType(a: unknown, b: unknown): boolean {

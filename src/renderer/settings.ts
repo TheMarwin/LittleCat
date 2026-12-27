@@ -1,7 +1,11 @@
 // Settings window UI. Every change is applied live (sent to main, saved by electron-store and
 // broadcast back to the cat window). All text goes through t() (see shared/i18n.ts).
 import './settings.css'
-import { CLOTHES, DEFAULT_OUTFIT, GLASSES, HATS, MAX_CHARACTERS, MEOW_STYLES, NECKS, PRESETS, resolveCoat, type Character, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type FocusView, type RemindersView, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset } from '../shared/types'
+import { SEASONS } from '../core/season'
+import { ROAM_FREQS } from '../core/roam'
+import { ACHIEVEMENTS } from '../core/achievements'
+import { MODULES } from '../core/modules'
+import { CLOTHES, DEFAULT_OUTFIT, GLASSES, HATS, MAX_CHARACTERS, MEOW_STYLES, NECKS, PRESETS, resolveCoat, type Character, SIZE_PRESETS, SOUND_PROFILES, type Behavior, type FocusView, type RemindersView, type MediaKind, type Coat, type KbStyle, type MouseStyle, type Settings, type SizePreset, type DashboardView } from '../shared/types'
 import { LANGS, isLang, isRtl, t as tr, type Key } from '../shared/i18n'
 import { Sfx } from './audio'
 import { installShim } from './api-shim'
@@ -83,6 +87,15 @@ const SIZE_KEYS: Record<Exclude<SizePreset, 'custom'>, Key> = { mini: 'size_mini
 // ── two-pane settings: a tab list on the left, the settings of the chosen tab on the right ──
 const ICONS: Record<string, string> = {
   look: '<path d="M12 3a9 9 0 1 0 0 18c1.7 0 2-1.2 1.3-2.2-.8-1.1-.2-2.3 1.2-2.3H17a4 4 0 0 0 4-4c0-5-4-9.5-9-9.5z"/><circle cx="7.5" cy="11" r="1"/><circle cx="11" cy="7" r="1"/><circle cx="16" cy="8" r="1"/>',
+  home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  dash: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+  ach: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 4 3 4m10-4h3c0 3-1 4-3 4M12 14v4m-4 3h8"/>',
+  memory: '<path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/>',
+  modules: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  backup: '<path d="M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0"/>',
+  update: '<path d="M12 4v10m0 0l-4-4m4 4l4-4M5 20h14"/>',
+  roam: '<path d="M12 12C9 4 3 4 3 8s4 5 9 4c5 1 9 0 9-4s-6-4-9 4zm0 0c-2 6-7 8-7 4 0-2 3-4 7-4zm0 0c2 6 7 8 7 4 0-2-3-4-7-4z"/>',
+  season: '<path d="M12 3v18M4 7.5l16 9M20 7.5l-16 9"/><path d="M9 4l3 2 3-2M9 20l3-2 3 2"/>',
   general: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="var(--bg)"/><circle cx="15" cy="12" r="2" fill="var(--bg)"/><circle cx="8" cy="18" r="2" fill="var(--bg)"/>',
   behavior: '<path d="M5 9l2-5 4 3h2l4-3 2 5v6a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6z"/><circle cx="9.5" cy="12" r=".8"/><circle cx="14.5" cy="12" r=".8"/>',
   focus: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
@@ -105,8 +118,8 @@ const ICONS: Record<string, string> = {
   system: '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14 3h-4l-.6 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2L10 21h4l.6-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/>'
 }
 const svgIcon = (id: string) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[id] ?? ''}</svg>`
-const TABS: [string][] = [['look'], ['behavior'], ['focus'], ['remind'], ['sound'], ['general']]
-let tab = 'look'
+const TABS: [string][] = [['home'], ['look'], ['behavior'], ['focus'], ['remind'], ['sound'], ['general']]
+let tab = 'home'
 try { const v = localStorage.getItem('lc-tab'); if (v && TABS.some(([id]) => id === v)) tab = v } catch { /* optional */ }
 const secOpen = (id: string) => {
   const title = T(('sec_' + id) as Key)
@@ -135,6 +148,21 @@ function render() {
   <div class="shell" dir="ltr">
     <nav class="side" role="tablist" aria-orientation="vertical" dir="${dir}">${TABS.map(([id]) => `<button class="tab ${tab === id ? 'on' : ''}" role="tab" type="button" data-tab="${id}" aria-selected="${tab === id}" title="${esc(T(('tab_' + id) as Key))}"><span class="ic">${svgIcon(id)}</span><span class="t">${T(('tab_' + id) as Key)}</span></button>`).join('')}</nav>
     <div class="content" dir="${dir}">
+    <div class="pane ${tab === 'home' ? 'on' : ''}" role="tabpanel" data-pane="home">
+      <h1 class="pane-title"><span class="ic">${svgIcon('home')}</span>${T('tab_home')}</h1>
+  ${secOpen('dash')}
+    <div id="dash"></div>
+    <div class="chips" style="margin-top:10px"><button class="chip" id="dFocus">🍅 ${T('f_start')}</button><button class="chip" id="dWalk">🦋 ${T('walk_now')}</button></div>
+  ${secClose}
+  ${secOpen('ach')}
+    ${toggle('achOn', T('ach_on'), s.achievementsOn)}
+    <div id="achList" class="ach-grid"></div>
+  ${secClose}
+  ${secOpen('memory')}
+    <div class="row"><label for="uName">${T('mem_name')}<div class="hint">${T('mem_hint')}</div></label><input type="text" id="uName" maxlength="24" value="${esc(s.userName)}"></div>
+    <div class="row"><button class="btn ghost" id="memReset">${T('mem_reset')}</button></div>
+  ${secClose}
+    </div>
     <div class="pane ${tab === 'look' ? 'on' : ''}" role="tabpanel" data-pane="look">
       <h1 class="pane-title"><span class="ic">${svgIcon('look')}</span>${T('tab_look')}</h1>
   ${secOpen('coat')}<div class="chips">${presets}</div>${secClose}
@@ -160,6 +188,17 @@ function render() {
     ${s.characters.length ? s.characters.map((c, i) => `<div class="row char"><input type="text" class="chn" data-chn="${i}" maxlength="24" value="${esc(c.name)}"><span class="dot" style="background:${c.coat.fur}"></span><button class="btn ghost" data-cha="${i}">${T('ch_apply')}</button><button class="btn ghost" data-che="${i}">${T('ch_export')}</button><button class="btn ghost" data-chd="${i}" title="${esc(T('delete'))}">×</button></div>`).join('') : `<div class="hint">${T('ch_empty')}</div>`}
     <div class="row"><button class="btn ghost" id="chImport">${T('ch_import')}</button><button class="btn ghost" id="chReset">${T('ch_reset')}</button></div>
     <div class="hint" id="chMsg" role="status"></div>
+  ${secClose}
+
+  ${secOpen('roam')}
+    <div class="chips">${ROAM_FREQS.map((v) => `<button class="chip ${s.roam === v ? 'on' : ''}" data-roam="${v}">${T(`roam_${v}`)}</button>`).join('')}</div>
+    <div class="hint">${T('roam_hint')}</div>
+    <button class="btn ghost" id="walkNow" style="margin-top:8px">🦋 ${T('walk_now')}</button>
+  ${secClose}
+
+  ${secOpen('season')}
+    <div class="chips" style="margin-bottom:8px">${(['auto', 'off', ...SEASONS] as const).map((v) => `<button class="chip ${s.season === v ? 'on' : ''}" data-season="${v}">${T(`season_${v}`)}</button>`).join('')}</div>
+    ${toggle('seasonDesk', T('season_desktop'), s.seasonDesktop)}
   ${secClose}
 
   ${secOpen('size')}
@@ -295,6 +334,19 @@ function render() {
     ${toggle('privacy', T('privacy'), s.privacy)}
     <div class="note">${T('privacy_note')}</div>
   ${secClose}
+  ${secOpen('modules')}
+    ${MODULES.map((m) => toggle('mod_' + m.id, T(`mod_${m.id}`), m.enabled(s), T(`mod_${m.id}_d`))).join('')}
+  ${secClose}
+  ${secOpen('backup')}
+    <div class="hint" style="margin-bottom:8px">${T('bk_hint')}</div>
+    <div class="row"><button class="btn ghost" id="bkOut">${T('bk_export')}</button><button class="btn ghost" id="bkIn">${T('bk_import')}</button><span class="hint" id="bkMsg" role="status"></span></div>
+  ${secClose}
+  ${secOpen('update')}
+    <div class="hint" style="margin-bottom:8px">${T('up_hint')}</div>
+    <textarea id="upHash" rows="3" dir="ltr" placeholder="${esc(T('up_ph'))}"></textarea>
+    <div class="row"><button class="btn ghost" id="upPick">${T('up_pick')}</button><button class="btn ghost" id="upOpen">${T('up_releases')} ↗</button></div>
+    <div class="hint" id="upMsg" role="status" style="word-break:break-all"></div>
+  ${secClose}
   ${secOpen('system')}
     ${toggle('auto', T('autolaunch'), s.autoLaunch, T('autolaunch_hint'))}
     <div class="row"><label>${T('quit_row')}</label><button class="btn ghost" id="quit">${T('quit')}</button></div>
@@ -306,6 +358,46 @@ function render() {
   bind()
   drawFocus()
   drawReminders()
+  drawDash()
+  if (!s.onboarded) onboarding()
+}
+
+let dash: DashboardView | null = null
+function drawDash() {
+  const el = app.querySelector('#dash'), list = app.querySelector('#achList')
+  if (!el || !list || !dash) return
+  const when = (at: number) => new Intl.DateTimeFormat(s.lang, { dateStyle: 'short', timeStyle: 'short' }).format(at)
+  el.innerHTML = [
+    [T('mood_now', { m: T(`mood_${dash.mood}` as Key) }), T('energy_now', { n: Math.round(dash.energy * 100) })],
+    [T('dash_focus'), T('unit_min', { n: Math.round(dash.focusTodayMs / 60000) })],
+    [T('dash_next'), dash.next ? `${esc(dash.next.title)} · ${when(dash.next.at)}` : T('rem_empty')],
+    [T('dash_days'), String(dash.progress.days)]
+  ].map(([a, b]) => `<div class="row"><label>${a}</label><span>${b}</span></div>`).join('')
+  const p = dash.progress
+  list.innerHTML = s.achievementsOn ? ACHIEVEMENTS.map((a) => `<div class="ach ${p[a.counter] >= a.goal ? 'on' : ''}"><span>${p[a.counter] >= a.goal ? '🏆' : '🔒'} ${T(`ach_${a.id}`)}</span><small>${Math.min(p[a.counter], a.goal)}/${a.goal}</small></div>`).join('') : ''
+}
+const refreshDash = () => void api.getDashboard().then((d) => { dash = d; drawDash() })
+setInterval(refreshDash, 4000)
+refreshDash()
+
+/** First run: three choices and a plain statement about privacy. */
+function onboarding() {
+  const o = document.createElement('div')
+  o.className = 'onboard'
+  o.innerHTML = `<div class="ob-card" role="dialog" aria-modal="true"><h2>${T('ob_title')}</h2><p>${T('ob_hello')}</p>
+    <div class="row"><label>${T('language')}</label><select id="obLang">${app.querySelector('.langbox select')?.innerHTML ?? ''}</select></div>
+    <div class="row"><label>${T('mem_name')}</label><input type="text" id="obName" maxlength="24" value="${esc(s.userName)}"></div>
+    <div class="hint">${T('beh_mode')}</div><div class="chips">${BEHAVIORS.map(([k, l]) => `<button class="chip ${s.behavior === k ? 'on' : ''}" data-obbeh="${k}">${T(l)}</button>`).join('')}</div>
+    <div class="hint">${T('sec_roam')}</div><div class="chips">${ROAM_FREQS.map((v) => `<button class="chip ${s.roam === v ? 'on' : ''}" data-obroam="${v}">${T(`roam_${v}`)}</button>`).join('')}</div>
+    <div class="note">${T('ob_privacy')}</div><button class="btn" id="obGo">${T('ob_start')}</button></div>`
+  app.appendChild(o)
+  const name = () => (o.querySelector('#obName') as HTMLInputElement).value
+  const lang = o.querySelector('#obLang') as HTMLSelectElement
+  lang.value = s.lang
+  lang.addEventListener('change', () => set({ lang: lang.value as Settings['lang'], userName: name() }))
+  o.querySelectorAll<HTMLElement>('[data-obbeh]').forEach((b) => b.addEventListener('click', () => set({ behavior: b.dataset.obbeh as Settings['behavior'], userName: name() })))
+  o.querySelectorAll<HTMLElement>('[data-obroam]').forEach((b) => b.addEventListener('click', () => set({ roam: b.dataset.obroam as Settings['roam'], userName: name() })))
+  o.querySelector('#obGo')!.addEventListener('click', () => set({ onboarded: true, userName: name() }))
 }
 
 function bind() {
@@ -455,8 +547,27 @@ function bind() {
   }))
   q('#chReset').addEventListener('click', () => set({ coat: 'black', draftCoat: null, ...DEFAULT_OUTFIT, kbStyle: 'compact', mouseStyle: 'modern' }))
 
+  app.querySelectorAll<HTMLElement>('[data-season]').forEach((b) => b.addEventListener('click', () => set({ season: b.dataset.season as Settings['season'] })))
+  on('seasonDesk', 'seasonDesktop')
+  app.querySelectorAll<HTMLElement>('[data-roam]').forEach((b) => b.addEventListener('click', () => set({ roam: b.dataset.roam as Settings['roam'] })))
+  q('#walkNow').addEventListener('click', () => api.walkNow())
+
   q('#reset').addEventListener('click', () => api.resetPosition())
   q('#quit').addEventListener('click', () => api.quit())
+  q('#dFocus').addEventListener('click', () => fcmd('start'))
+  q('#dWalk').addEventListener('click', () => api.walkNow())
+  on('achOn', 'achievementsOn')
+  q<HTMLInputElement>('#uName').addEventListener('change', (e) => set({ userName: (e.target as HTMLInputElement).value }))
+  q('#memReset').addEventListener('click', () => void api.resetMemory().then(refreshDash))
+  for (const m of MODULES) q<HTMLInputElement>('#mod_' + m.id).addEventListener('change', (e) => set(m.patch((e.target as HTMLInputElement).checked)))
+  const done = (r: { ok: boolean; error?: string }) => { q('#bkMsg').textContent = r.ok ? T('bk_done') : r.error ?? '' }
+  q('#bkOut').addEventListener('click', () => void api.exportBackup().then(done))
+  q('#bkIn').addEventListener('click', () => void api.importBackup().then(done))
+  q('#upOpen').addEventListener('click', () => api.openReleases())
+  q('#upPick').addEventListener('click', () => void api.verifyInstaller(q<HTMLTextAreaElement>('#upHash').value).then((r) => {
+    if (!r) return
+    q('#upMsg').textContent = `${r.file}: ${r.match === true ? T('up_ok') : r.match === false ? T('up_bad') : T('up_hash', { h: r.actual })}`
+  }))
 }
 
 api.onSettings((n) => {

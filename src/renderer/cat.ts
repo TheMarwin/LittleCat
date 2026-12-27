@@ -12,6 +12,8 @@ import { Particles } from './particles'
 import { InputTracker } from './input'
 import { PrivacyGuard } from './privacy'
 import { luma, shade } from './colors'
+import { hangTarget, newStretch, settled, stepStretch, type StretchState, type Vec } from '../core/stretch'
+import { HeldPose } from './heldPose'
 import { clothSvg, glassesSvg, hatSvg, neckSvg } from './accessories'
 
 type Arm = 'L' | 'R' // viewer's left / right. Viewer-left = the cat's RIGHT paw (the mouse paw).
@@ -22,6 +24,7 @@ interface Act { kind: ActKind; t: number; dur: number; arm: Arm; marks: number }
 interface PawCmd { x: number; y: number; press: number; scale?: number }
 interface ActOut { paw: Partial<Record<Arm, PawCmd>>; closure: number; roll: number; faceY: number; look: { x: number; y: number } | null; tongue: boolean; wide: number; mouth: number }
 const LIE_HEAD = { x: 130, y: 316 }
+const HELD_PARTS = ['tailG', 'bodyG', 'feet', 'armsG', 'headG']
 
 export interface CatHooks {
   purr(on: boolean): void
@@ -309,6 +312,7 @@ export class Cat {
   private celT = 0
   private moodName = 'relaxed'
   private stretchAmt = 0
+  private held: { pose: HeldPose; grab: Vec; reach: number; core: number; s: StretchState; down: boolean; hand: Vec; t: number } | null = null
 
   constructor(host: HTMLElement, private input: InputTracker, private privacy: PrivacyGuard, private hooks: CatHooks) {
     host.innerHTML = TEMPLATE
@@ -452,6 +456,77 @@ export class Cat {
     if (!o.purrOn && this.purring) { this.purring = false; this.hooks.purr(false) }
   }
 
+  // ───────────── picked up ─────────────
+
+  get lifted() { return !!this.held }
+
+  /** A point of the window (CSS px) in the drawing's own coordinates. */
+  toView(x: number, y: number): Vec {
+    const m = this.svg.getScreenCTM()
+    if (!m) return { x: BASE_W / 2, y: BASE_H / 2 }
+    const p = new DOMPoint(x, y).matrixTransform(m.inverse())
+    return { x: p.x, y: p.y }
+  }
+
+  /**
+   * The user picked the cat up at `grab`. `lag` is where the rest of the body still is relative to the grab
+   * (so a pull from the head or tail starts already stretched).
+   */
+  lift(grab: Vec, lag: Vec, reach: number) {
+    if (this.held) { this.held.pose.remove(); this.held = null }
+    const now = performance.now()
+    this.tailHeld = false
+    this.angryUntil = 0
+    this.patLeft = 0
+    this.eat = null
+    this.endAct()
+    this.lastInteract = this.lastWakeAt = now
+    this.wakeReq = false
+    if (this.purring) { this.purring = false; this.hooks.purr(false) }
+    // wake up and sit, paws down, then draw one normal frame and take the snapshot of it
+    if (this.state === 'sleep') { this.state = 'awake'; this.hooks.state('awake'); this.kb.setDim(false) }
+    this.lieK = 0
+    for (const a of ['L', 'R'] as Arm[]) Object.assign(this.paws[a], { x: REST[a].x, y: REST[a].y + 8, vx: 0, vy: 0, press: 0, keyUntil: 0, pressUntil: 0, held: null })
+    this.particles.clear()
+    this.update(1 / 60, now)
+    // surprised face while dangling
+    for (const id of ['eyeL', 'eyeR']) { const e = this.$[id]; e.style.display = ''; e.setAttribute('transform', `${(e.getAttribute('transform') ?? '').replace(/scale\([^)]*\)/, '')} scale(1.12)`); this.$[id + 'x'].style.display = 'none' }
+    const mouth = this.$.mouth
+    mouth.style.display = ''
+    mouth.setAttribute('rx', '6'); mouth.setAttribute('ry', '5'); mouth.setAttribute('cy', '140')
+    this.$.smile.style.display = 'none'
+    const pose = new HeldPose(this.svg, this.$.fx)
+    for (const id of HELD_PARTS) this.$[id].style.display = 'none'
+    this.$.lieG.style.display = 'none'
+    const core = grab.y < 170 && reach >= 170 ? 70 : 10
+    this.held = { pose, grab, reach, core, s: newStretch(lag.x, lag.y), down: true, hand: { x: 0, y: 0 }, t: 0 }
+    pose.draw(grab, this.held.s, reach, core)
+  }
+
+  /** Speed of the hand in drawing units per second, while dragging. */
+  setHand(v: Vec) { if (this.held) this.held.hand = v }
+
+  /** Put down: the body wobbles back into shape, then the normal drawing returns. */
+  drop() {
+    if (!this.held || !this.held.down) return
+    this.held.down = false
+    this.held.t = 0
+    this.held.s.vy += 260 // a little bounce on landing
+  }
+
+  private updateHeld(dt: number) {
+    const h = this.held!
+    h.t += dt
+    h.s = stepStretch(h.s, h.down ? hangTarget(h.grab, h.hand) : { x: 0, y: 0 }, dt)
+    if (!h.down && (settled(h.s) || h.t > 1.2)) {
+      h.pose.remove()
+      this.held = null
+      for (const id of HELD_PARTS) this.$[id].style.display = ''
+      return
+    }
+    h.pose.draw(h.grab, h.s, h.reach, h.core)
+  }
+
   // ───────────── input events ─────────────
 
   keyDown(k: KeyInfo, repeat: boolean) {
@@ -555,6 +630,7 @@ export class Cat {
     this.t += dt
     const input = this.input
     input.tick(dt, now)
+    if (this.held) { this.updateHeld(dt); this.kb.update(now, dt); this.particles.update(dt); return }
     // face chubbiness: a share of the body fat plus the user's own face slider
     this.face = damp(this.face, Math.min(1, this.fatTarget * 0.7 + this.faceFatT), 6, dt)
     const face = this.face

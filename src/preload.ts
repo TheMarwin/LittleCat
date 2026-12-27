@@ -11,7 +11,16 @@ const api: PetApi = {
   onCursor: (cb) => { ipcRenderer.on('cursor', (_e, m) => cb(m)) },
   onVisible: (cb) => { ipcRenderer.on('visible', (_e, v) => cb(v)) },
   setIgnoreMouse: (ignore) => ipcRenderer.send('pet:ignore', ignore),
-  dragStart: () => ipcRenderer.send('pet:dragStart'),
+  dragStart: (grab) => ipcRenderer.send('pet:dragStart', grab),
+  onDrag: (cb) => { ipcRenderer.on('drag', (_e, v) => cb(v)) },
+  playStart: () => ipcRenderer.send('roam:start'),
+  playRecall: () => ipcRenderer.send('roam:recall'),
+  playStop: () => ipcRenderer.send('roam:stop'),
+  onRoam: (cb) => { ipcRenderer.on('roam', (_e, v) => cb(v)) },
+  roamInit: () => ipcRenderer.invoke('roam:init'),
+  roamReady: () => ipcRenderer.send('roam:ready'),
+  roamDone: () => ipcRenderer.send('roam:done'),
+  walkNow: () => ipcRenderer.send('roam:walkNow'),
   dragStop: () => ipcRenderer.send('pet:dragStop'),
   alive: () => ipcRenderer.send('pet:alive'),
   reportSleeping: (s) => ipcRenderer.send('pet:sleeping', s),
@@ -42,7 +51,15 @@ const api: PetApi = {
   exportCharacter: (c) => ipcRenderer.invoke('char:export', c),
   importCharacter: () => ipcRenderer.invoke('char:import'),
   openLogs: () => ipcRenderer.send('app:openLogs'),
-  quit: () => ipcRenderer.send('app:quit')
+  quit: () => ipcRenderer.send('app:quit'),
+  track: (c) => ipcRenderer.send('pet:track', c),
+  reportMood: (mood, energy) => ipcRenderer.send('pet:mood', { mood, energy }),
+  getDashboard: () => ipcRenderer.invoke('dash:get'),
+  resetMemory: () => ipcRenderer.invoke('data:reset'),
+  exportBackup: () => ipcRenderer.invoke('backup:export'),
+  importBackup: () => ipcRenderer.invoke('backup:import'),
+  verifyInstaller: (expected) => ipcRenderer.invoke('update:verify', expected),
+  openReleases: () => ipcRenderer.send('app:openReleases')
 }
 
 contextBridge.exposeInMainWorld('api', api)

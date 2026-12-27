@@ -24,7 +24,7 @@ export class InputTracker {
   private lastCurT = 0
   private held = new Set<number>()
 
-  constructor(api: PetApi, private h: InputHandlers) {
+  constructor(api: Pick<PetApi, 'onKey' | 'onMouse' | 'onCursor'>, private h: InputHandlers) {
     api.onKey((m) => {
       const now = performance.now()
       this.lastActivity = now

@@ -17,7 +17,9 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
           settings: resolve(__dirname, 'src/renderer/settings.html'),
-          quick: resolve(__dirname, 'src/renderer/quick.html')
+          quick: resolve(__dirname, 'src/renderer/quick.html'),
+          desk: resolve(__dirname, 'src/renderer/desk.html'),
+          roam: resolve(__dirname, 'src/renderer/roam.html')
         }
       }
     }

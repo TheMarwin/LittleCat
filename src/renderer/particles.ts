@@ -10,7 +10,7 @@ const easeOut = (t: number) => 1 - Math.pow(1 - t, 3)
 
 interface P {
   el: SVGGElement
-  kind: 'cap' | 'heart' | 'z' | 'note' | 'crumb' | 'anger'
+  kind: 'cap' | 'heart' | 'z' | 'note' | 'crumb' | 'anger' | 'season'
   age: number
   life: number
   x: number
@@ -67,10 +67,10 @@ export class Particles {
   }
 
   /** A popcorn piece that pops up and falls back down (parabola). */
-  crumb(x: number, y: number) {
+  crumb(x: number, y: number, fill = '#fff6d6', edge = '#e8c860') {
     const g = mk('g')
-    g.appendChild(mk('circle', { cx: 0, cy: 0, r: 4.6, fill: '#fff6d6', stroke: '#e8c860', 'stroke-width': 1 }))
-    g.appendChild(mk('circle', { cx: 3, cy: -2, r: 3, fill: '#fff6d6', stroke: '#e8c860', 'stroke-width': 1 }))
+    g.appendChild(mk('circle', { cx: 0, cy: 0, r: 4.6, fill, stroke: edge, 'stroke-width': 1 }))
+    g.appendChild(mk('circle', { cx: 3, cy: -2, r: 3, fill, stroke: edge, 'stroke-width': 1 }))
     this.add({ el: g, kind: 'crumb', age: 0, life: 0.7, x, y, drift: 0, vx: (Math.random() - 0.5) * 50, vy: -(70 + Math.random() * 40) })
   }
 
@@ -93,6 +93,18 @@ export class Particles {
     if (i >= 0) this.list.splice(i, 1)
   }
 
+  /** A snowflake, leaf, petal or firefly drifting past the desktop cat. */
+  season(x: number, y: number, kind: 'spring' | 'summer' | 'autumn' | 'winter') {
+    if (this.list.filter((p) => p.kind === 'season').length >= 10) return
+    const g = mk('g')
+    if (kind === 'winter') g.appendChild(mk('circle', { r: 3.4, fill: '#fff', stroke: '#b9d2ea', 'stroke-width': 1.2 }))
+    else if (kind === 'autumn') g.appendChild(mk('path', { d: 'M0 -7 q10 3 6 13 q-12 0 -6 -13 z', fill: Math.random() < 0.5 ? '#e0782f' : '#c94a2c' }))
+    else if (kind === 'spring') g.appendChild(mk('ellipse', { rx: 5.4, ry: 3.4, fill: '#ffb7ce', stroke: '#e98bab', 'stroke-width': 0.8 }))
+    else g.appendChild(mk('circle', { r: 3, fill: '#f4ff7a', stroke: '#c9c93a', 'stroke-width': 0.8 }))
+    // summer fireflies float upwards, everything else falls
+    this.add({ el: g, kind: 'season', age: 0, life: 5.5, x, y, drift: 12 + Math.random() * 16, vy: kind === 'summer' ? -26 : 42 })
+  }
+
   clear() { for (const p of [...this.list]) this.remove(p) }
 
   update(dt: number) {
@@ -110,6 +122,11 @@ export class Particles {
       const t = p.age
       p.el.setAttribute('transform', `translate(${(p.x + (p.vx ?? 0) * t).toFixed(1)} ${(p.y + (p.vy ?? 0) * t + 260 * t * t).toFixed(1)})`)
       p.el.setAttribute('opacity', Math.max(0, k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3).toFixed(2))
+      return
+    }
+    if (p.kind === 'season') {
+      p.el.setAttribute('transform', `translate(${(p.x + Math.sin(p.age * 1.7) * p.drift).toFixed(1)} ${(p.y + (p.vy ?? 40) * p.age).toFixed(1)}) rotate(${(p.age * p.drift * 3).toFixed(0)})`)
+      p.el.setAttribute('opacity', (k < 0.12 ? k / 0.12 : k > 0.75 ? (1 - k) / 0.25 : 1).toFixed(2))
       return
     }
     if (p.kind === 'note') {

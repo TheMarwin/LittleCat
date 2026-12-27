@@ -4,6 +4,45 @@ All notable changes to LittleCat are listed here. Each `## [x.y.z]` section beco
 
 How it works: `npm run build` (and `build:keep`) adds an automatic section for the current version from the git commits since the last tag, unless you already wrote that section by hand. Put notes for unreleased work under `## [Unreleased]` and they are moved into the next version.
 
+## [1.7.0] - 2026-12-27
+
+This release contains everything planned for 1.6 and 1.7.
+
+### Removed
+- **Cat Room** (added in 1.5.0): the separate window, its tray and Quick Actions entries and its settings are gone. Seasonal particles stay (Settings → Cat look → Season).
+
+### Added
+- **Stretchy cat**: drag the cat and the part you hold stays under the cursor while the rest of the body hangs, swings and springs back, with its own coat and accessories. Pull the head or the tail far enough to lift it by that.
+- **Keyboard and mouse follow**: they stay behind while the cat is carried, then hop along an arc to where you drop it.
+- **Walk and butterfly**: now and then the cat gets up, walks around its spot, stalks a butterfly, pounces and comes back. In typing mode only while your hands rest; it hurries home when you type or bring the cursor close. Off / Rarely / Sometimes / Often, plus "Go chase a butterfly" in the tray, Quick Actions and Settings.
+- **Friendlier talk** in all 10 languages: casual wording, several variants per situation, greetings that fit the time of day, a little small talk, and your name if you set one.
+- **Home tab**: the cat's mood and energy, today's focus time, next reminder, days together.
+- **Milestones** (optional, never punishing): counts pets, walks, lifts, focus sessions and days.
+- **First-run welcome** (language, your name, mode, walks). Not shown when upgrading.
+- **Features & privacy** list: every optional feature, what it looks at, and its switch.
+- **Backup & restore** of settings, coats, characters, reminders and milestones.
+- **Check a download**: compare an installer with the release's SHA256SUMS.txt, fully offline. Releases now include that file.
+
+### Fixed
+- Spell checking is switched off so Chromium can never try to download a dictionary.
+
+### Changed
+- Settings schema version 5; existing settings are kept.
+- 88 unit tests.
+
+## [1.5.0] - 2026-12-26
+
+### Added
+- **Cat Room**: a separate window (tray menu, Quick Actions, or Settings → Cat Room & seasons) where your cat, with its colours and accessories, lives among furniture.
+  - Bed, food bowl, toys (yarn ball and toy mouse), window, rug, plant, shelf and floor lamp; each can be turned off.
+  - The cat walks to furniture and uses it: naps in the bed, eats from the bowl, plays with the yarn, looks outside, stretches on the rug. Click furniture (or the buttons on top) to send it, stroke its head to pet it, drag its body and drop it next to something. It can also wander on its own (naps more at night); this can be turned off.
+  - Six themes: Cozy, Forest, Cyberpunk, Retro, Minimal, Night sky.
+  - The room only reacts to the mouse inside its own window.
+- **Seasons** (automatic by calendar, northern hemisphere; or a fixed season; or off): snow, autumn leaves, spring petals, summer butterflies/fireflies outside the window, plus small decorations (lights in winter, flowers in spring, a drink in summer, leaves on the floor in autumn). Day and night sky follow the clock.
+- Optional seasonal particles around the desktop cat (off by default).
+- 7 new unit tests (room logic and seasons): 76 in total.
+- Settings schema version 4 (new keys come from the defaults; nothing is lost).
+
 ## [1.4.0] - 2026-12-19
 
 ### Fixed

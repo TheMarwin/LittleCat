@@ -51,6 +51,7 @@ function render() {
       <div class="qa-tog"><span>${T('qa_privacy')}</span><input type="checkbox" id="tPriv" ${s.privacy ? 'checked' : ''}></div>
       <div class="qa-tog"><span>${T('qa_lock')}</span><input type="checkbox" id="tLock" ${s.locked ? 'checked' : ''}></div></div>
     <div class="qa-foot"><button class="btn ghost" data-qa="settings">${ic(ICON.bolt)} ${T('qa_settings')}</button><button class="btn ghost" data-qa="toggleCat">${T('qa_toggle_cat')}</button></div>
+    <button class="btn ghost" id="qaWalk">🦋 ${T('walk_now')}</button>
     <button class="btn ghost" data-qa="quit">${T('qa_quit')}</button>
   </div>`
   bind()
@@ -79,6 +80,7 @@ function bind() {
   }
   document.getElementById('rAdd')?.addEventListener('click', add)
   document.getElementById('rText')?.addEventListener('keydown', (e) => { if ((e as KeyboardEvent).key === 'Enter') add() })
+  document.getElementById('qaWalk')?.addEventListener('click', () => api.walkNow())
   document.getElementById('tDnd')?.addEventListener('change', (e) => set({ dnd: (e.target as HTMLInputElement).checked }))
   document.getElementById('tPriv')?.addEventListener('change', (e) => set({ privacy: (e.target as HTMLInputElement).checked }))
   document.getElementById('tLock')?.addEventListener('change', (e) => set({ locked: (e.target as HTMLInputElement).checked }))

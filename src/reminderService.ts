@@ -9,7 +9,7 @@ import type { AppEvents } from './core/events'
 import { inQuietHours, shouldNotify, type NotifyCategory } from './core/notify'
 import { ReminderEngine, type Reminder } from './core/reminders'
 import type { Scheduler } from './core/scheduler'
-import { t } from './shared/i18n'
+import { line, t } from './shared/i18n'
 import type { AlertInfo, CompanionMsg, RemindCmd, RemindersView, Settings } from './shared/types'
 import { policyOf } from './focusService'
 
@@ -70,7 +70,7 @@ export class ReminderService {
     try { idleMs = powerMonitor.getSystemIdleTime() * 1000 } catch { return }
     if (!this.tracker.sample(Date.now(), idleMs, this.focusRunning())) return
     this.bus.emit('break:due', { activeMs: this.tracker.active })
-    this.raise({ kind: 'break', title: t(s.lang, 'break_msg') })
+    this.raise({ kind: 'break', title: line(s.lang, 'break_msg') })
   }
 
   private onReminder(id: string, title: string, missed: boolean) {

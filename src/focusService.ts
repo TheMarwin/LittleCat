@@ -8,7 +8,7 @@ import { FocusEngine, type FocusSnapshot } from './core/focus'
 import { inQuietHours, shouldNotify, type NotifyCategory, type NotifyPolicy } from './core/notify'
 import type { Scheduler } from './core/scheduler'
 import { summarize, type FocusRecord } from './core/stats'
-import { t } from './shared/i18n'
+import { line, t } from './shared/i18n'
 import type { CompanionMsg, FocusCmd, FocusView, Settings } from './shared/types'
 
 interface Activity { state: FocusSnapshot | null; history: FocusRecord[] }
@@ -97,11 +97,11 @@ export class FocusService {
     this.lastNotif.focus = now
     const L = s.lang
     let title: string, body: string
-    if (kind === 'quick') { title = t(L, 'notif_quick_t'); body = t(L, 'notif_quick_b', { n: Math.round(durationMs / MIN) }) }
+    if (kind === 'quick') { title = t(L, 'notif_quick_t'); body = line(L, 'notif_quick_b', { n: Math.round(durationMs / MIN) }) }
     else if (isFocus) {
       const next = this.engine.state
-      title = t(L, 'notif_focus_t'); body = t(L, 'notif_focus_b', { n: Math.round(next.totalMs / MIN) })
-    } else { title = t(L, 'notif_break_t'); body = t(L, 'notif_break_b') }
+      title = t(L, 'notif_focus_t'); body = line(L, 'notif_focus_b', { n: Math.round(next.totalMs / MIN) })
+    } else { title = t(L, 'notif_break_t'); body = line(L, 'notif_break_b') }
     try { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show() } catch { /* notifications are optional */ }
   }
 }

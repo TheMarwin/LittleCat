@@ -1,5 +1,8 @@
 // Types + defaults shared by main, preload and both renderer windows.
 import type { Lang } from './i18n'
+import type { SeasonSetting } from '../core/season'
+import type { RoamFreq } from '../core/roam'
+import type { Progress } from '../core/achievements'
 
 export interface Coat {
   name: string
@@ -49,6 +52,17 @@ export interface Settings {
   /** festive accessories in season (only for empty slots) */
   seasonal: boolean
   characters: Character[]
+  season: SeasonSetting
+  /** seasonal particles around the desktop cat too */
+  seasonDesktop: boolean
+  /** how often the cat gets up to chase a butterfly around its spot */
+  roam: RoamFreq
+  /** what the cat calls you (stays on this computer) */
+  userName: string
+  onboarded: boolean
+  achievementsOn: boolean
+  /** milestone counters, written only by the main process */
+  progress: Progress
   draftCoat: Coat | null      // live preview while editing in the creator
   sizePreset: SizePreset
   scale: number
@@ -145,6 +159,13 @@ export const DEFAULT_SETTINGS: Settings = {
   accColor: '#e5546e',
   seasonal: true,
   characters: [],
+  season: 'auto',
+  seasonDesktop: false,
+  roam: 'normal',
+  userName: '',
+  onboarded: false,
+  achievementsOn: true,
+  progress: { pets: 0, walks: 0, carries: 0, focus: 0, days: 0, lastDay: '' },
   draftCoat: null,
   sizePreset: 'medium',
   scale: 1,
@@ -252,14 +273,30 @@ export type RemindCmd =
   | { t: 'remove'; id: string } | { t: 'snooze'; minutes: number } | { t: 'dismiss' }
 
 /** Sent by main when something happened that deserves a speech bubble and/or a chime. */
-export interface CompanionMsg { kind: 'focus-done' | 'break-done' | 'reminder' | 'break-suggest' | 'welcome'; bubble: boolean; chime: boolean; text?: string }
+export interface CompanionMsg { kind: 'focus-done' | 'break-done' | 'reminder' | 'break-suggest' | 'welcome' | 'achievement'; bubble: boolean; chime: boolean; text?: string }
 
 export interface SoundPackData { config: Record<string, unknown>; files: Record<string, Uint8Array> }
 
 /** What the Windows session looks like right now, already turned into instructions for the cat window. */
 export interface SystemView { frameMs: number; mute: boolean; locked: boolean; onBattery: boolean; fullscreen: boolean }
 
+export type DragEvent_ = 'lift' | 'drop' | 'landed'
+export type RoamEvent = 'request' | 'begin' | 'end' | 'recall'
+/** Where the walk window puts the cat, in cat drawing units. */
+export interface RoamInit { home: number; min: number; max: number; scale: number }
+
+export interface DashboardView { mood: string; energy: number; progress: Progress; focusTodayMs: number; next: ReminderItem | null }
+export interface VerifyResult { file: string; actual: string; match: boolean | null }
+
 export interface PetApi {
+  track(c: 'pets' | 'walks' | 'carries'): void
+  reportMood(mood: string, energy: number): void
+  getDashboard(): Promise<DashboardView>
+  resetMemory(): Promise<void>
+  exportBackup(): Promise<{ ok: boolean; error?: string }>
+  importBackup(): Promise<{ ok: boolean; error?: string }>
+  verifyInstaller(expected: string): Promise<VerifyResult | null>
+  openReleases(): void
   getSettings(): Promise<Settings>
   setSettings(patch: Partial<Settings>): Promise<Settings>
   onSettings(cb: (s: Settings) => void): void
@@ -268,7 +305,17 @@ export interface PetApi {
   onCursor(cb: (m: CursorMsg) => void): void
   onVisible(cb: (v: boolean) => void): void
   setIgnoreMouse(ignore: boolean): void
-  dragStart(): void
+  /** `grab` (CSS px in the cat window) = the spot that must stay under the cursor */
+  dragStart(grab?: { x: number; y: number }): void
+  onDrag(cb: (e: DragEvent_) => void): void
+  playStart(): void
+  playRecall(): void
+  playStop(): void
+  onRoam(cb: (e: RoamEvent) => void): void
+  roamInit(): Promise<RoamInit | null>
+  roamReady(): void
+  roamDone(): void
+  walkNow(): void
   dragStop(): void
   alive(): void
   reportSleeping(sleeping: boolean): void

@@ -8,6 +8,16 @@ body.green { background: #00ff00; }            /* green-screen mode: opaque chro
 [data-hit="head"] { cursor: pointer; }
 body.locked [data-hit] { pointer-events: none; }
 
+/* while carried: the keyboard and mouse wait behind (drawn by the desk window) */
+body.lifted #kbHost, body.lifted #mouseG, body.lifted #popG, body.lifted #fx { display: none !important; }
+/* while out for a walk: only the desk stays here */
+body.roaming #cat-svg > g:not(#kbHost):not(#mouseG) { display: none !important; }
+body.roaming [data-hit] { pointer-events: none; }
+/* the desk window shows nothing but the desk */
+body.desk-only #cat-svg > g:not(#kbHost):not(#mouseG) { display: none !important; }
+body.landed #kbHost { animation: land .34s ease-out; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes land { 0% { transform: translateY(-9px) scaleY(1.04) } 45% { transform: translateY(0) scaleY(.9) } 100% { transform: none } }
+
 /* coat colours (set as CSS variables on the <svg>) */
 .fur { fill: var(--fur); }
 .belly { fill: var(--belly); }

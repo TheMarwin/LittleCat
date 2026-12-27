@@ -27,13 +27,19 @@ import { installProcessHandlers, log, logFolder, markSessionEnd, markSessionStar
 import { isHex, parseCharacter, parseCharacterFile, parseCharacterList, parseCoat, parseOutfit, serializeCharacter } from './core/character'
 import { MAX_CHARACTERS, type Character } from './shared/types'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { parseSeason } from './core/season'
+import { ROAM_FREQS } from './core/roam'
+import { initPlayerData } from './playerData'
+import { endRoam, flyDesk, initPlayWindows, recallRoam, roamWindow, showDeskAt, startRoam, stageWindows, warmDesk } from './playWindows'
 import { fitBounds, homeOf, resolveHome, sameRect, type DisplayInfo } from './core/display'
 import trayIconPath from '../resources/tray.ico?asset'
 import appIconPath from '../resources/icon.png?asset'
 
 // ── storage: backup, corruption recovery, versioned migration ──
+let upgrading = false // settings from an earlier version exist, so no first-run welcome
 function openStore(): Store<Settings> {
   const file = join(app.getPath('userData'), 'config.json')
+  try { upgrading = existsSync(file) && !readFileSync(file, 'utf8').includes('"onboarded"') } catch { /* unreadable: treated as new */ }
   try {
     if (existsSync(file)) copyFileSync(file, join(app.getPath('userData'), 'config.backup.json')) // one backup per launch
   } catch { /* backup is best-effort */ }
@@ -46,6 +52,7 @@ function openStore(): Store<Settings> {
   }
 }
 const store = openStore()
+if (upgrading) store.set('onboarded', true)
 {
   const m = migrateSettings(store.store, DEFAULT_SETTINGS)
   if (m.fromVersion < SCHEMA_VERSION || m.repaired.length) store.set(m.settings)
@@ -123,7 +130,7 @@ function onDisplaysChanged() {
   if (!sameRect(target, b)) { pet.setBounds(target); log('display', `cat moved to ${target.x},${target.y}`) }
 }
 
-function loadPage(win: BrowserWindow, page: 'index' | 'settings' | 'quick') {
+function loadPage(win: BrowserWindow, page: 'index' | 'settings' | 'quick' | 'desk' | 'roam') {
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   if (!app.isPackaged && devUrl) void win.loadURL(`${devUrl}/${page}.html`)
   else void win.loadFile(join(__dirname, `../renderer/${page}.html`))
@@ -150,6 +157,7 @@ function lockDownNetwork() {
     cb({ cancel: !(local || dev) })
   })
   ses.setPermissionRequestHandler((_wc, _perm, done) => done(false))
+  ses.setSpellCheckerEnabled(false) // otherwise Chromium may fetch a dictionary from the internet
   app.on('web-contents-created', (_e, wc) => {
     wc.on('will-navigate', (ev) => ev.preventDefault())
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -189,7 +197,13 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
   if (out.characters !== undefined) out.characters = parseCharacterList(out.characters, MAX_CHARACTERS)
   if (out.customCoats !== undefined) out.customCoats = (Array.isArray(out.customCoats) ? out.customCoats : []).map(parseCoat).filter((c): c is NonNullable<typeof c> => !!c).slice(0, 40)
   if (out.draftCoat !== undefined && out.draftCoat !== null) { const c = parseCoat(out.draftCoat); if (c) out.draftCoat = c; else delete out.draftCoat }
+  if (out.season !== undefined && !parseSeason(out.season)) delete out.season
+  if (out.roam !== undefined && !(ROAM_FREQS as readonly string[]).includes(out.roam)) delete out.roam
+  for (const k of ['seasonDesktop'] as const) if (out[k] !== undefined) out[k] = !!out[k]
   delete out.home // managed by the app, never by the renderer
+  delete out.progress
+  if (out.userName !== undefined) out.userName = String(out.userName).replace(/[\u0000-\u001f|{}]/g, '').trim().slice(0, 24)
+  for (const k of ['onboarded', 'achievementsOn', 'dialogue', 'soundOn', 'globalInput'] as const) if (out[k] !== undefined) out[k] = !!out[k]
   if (out.fsMode !== undefined && !['off', 'quiet', 'hide'].includes(out.fsMode)) delete out.fsMode
   for (const k of ['batterySaver', 'welcomeBack'] as const) if (out[k] !== undefined) out[k] = !!out[k]
   if (out.meowFreq !== undefined) out.meowFreq = clamp(Math.round(Number(out.meowFreq) || 0), 0, 2)
@@ -198,7 +212,7 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
 
 function broadcast() {
   const s = store.store
-  for (const w of [pet, settingsWin, quickWin]) if (w && !w.isDestroyed()) w.webContents.send('settings', s)
+  for (const w of [pet, settingsWin, quickWin, ...stageWindows()]) if (!w?.isDestroyed()) w?.webContents.send('settings', s)
 }
 
 function applyPatch(raw: Partial<Settings>): Settings {
@@ -206,6 +220,7 @@ function applyPatch(raw: Partial<Settings>): Settings {
   store.set(p)
   if ('globalInput' in p) syncInput()
   if ('quietOn' in p || 'dnd' in p || 'lang' in p || 'focusMin' in p) rebuildTrayMenu()
+  if ('scale' in p || 'roam' in p || p.locked !== undefined) endRoam()
   if ('scale' in p) resizePet()
   if ('autoDetect' in p) syncMedia()
   if ('fsMode' in p || 'batterySaver' in p) system?.settingsChanged()
@@ -267,7 +282,7 @@ function createPet() {
   pet.webContents.on('did-finish-load', () => { if (system && pet && !pet.isDestroyed()) pet.webContents.send('system', system.view()) })
   pet.once('ready-to-show', () => pet?.showInactive())
   pet.on('show', () => notifyVisible(true))
-  pet.on('hide', () => notifyVisible(false))
+  pet.on('hide', () => { endRoam(); notifyVisible(false) })
   pet.on('closed', () => { pet = null })
 }
 
@@ -356,13 +371,15 @@ function pollCursor() {
   lastCur = p
   const b = pet.getBounds()
   pet.webContents.send('cursor', { x: p.x - b.x, y: p.y - b.y })
+  const r = roamWindow()
+  if (r && !r.isDestroyed()) { const rb = r.getBounds(); r.webContents.send('cursor', { x: p.x - rb.x, y: p.y - rb.y }) }
 }
 function startPoll() { stopPoll(); pollTimer = setInterval(pollCursor, pollMs) }
 function stopPoll() { if (pollTimer) clearInterval(pollTimer); pollTimer = null }
 
 // ───────────────────────── dragging ─────────────────────────
 
-let drag: { dx: number; dy: number; w: number; h: number; timer: NodeJS.Timeout } | null = null
+let drag: { dx: number; dy: number; w: number; h: number; sx: number; sy: number; origin: Electron.Rectangle; lifted: boolean; timer: NodeJS.Timeout } | null = null
 
 // Watchdog: the cat window reports 'alive' every 2 s. Silence for 15 s while it should be running
 // means its renderer is frozen: reload it (the same rate limit as crash recovery applies).
@@ -376,9 +393,10 @@ setInterval(() => {
   }
 }, 5000)
 
-function startDrag() {
+function startDrag(raw?: unknown) {
   if (!pet) return
   stopDrag(false)
+  endRoam()
   const c = screen.getCursorScreenPoint()
   const b = pet.getBounds()
   const started = Date.now()
@@ -386,14 +404,25 @@ function startDrag() {
     if (!pet || !drag) return
     if (Date.now() - started > 120000) { stopDrag(); return } // safety: a lost mouse-up must never leave the cat glued to the cursor
     const p = screen.getCursorScreenPoint()
+    if (!drag.lifted) {
+      if (Math.hypot(p.x - drag.sx, p.y - drag.sy) < 6 && !grab) return // a click, not a drag
+      drag.lifted = true
+      showDeskAt(drag.origin) // the keyboard and mouse stay behind for now
+      pet.webContents.send('drag', 'lift')
+      pet.moveTop()
+    }
     pet.setBounds({ x: p.x - drag.dx, y: p.y - drag.dy, width: drag.w, height: drag.h })
   }, 8)
-  drag = { dx: c.x - b.x, dy: c.y - b.y, w: b.width, h: b.height, timer }
+  // a pull from the head or tail keeps the original grab spot under the cursor
+  const g = raw as { x?: unknown; y?: unknown } | undefined
+  const grab = g && typeof g.x === 'number' && typeof g.y === 'number' && g.x >= 0 && g.y >= 0 && g.x <= b.width && g.y <= b.height ? { x: g.x, y: g.y } : null
+  drag = { dx: Math.round(grab?.x ?? c.x - b.x), dy: Math.round(grab?.y ?? c.y - b.y), w: b.width, h: b.height, sx: c.x, sy: c.y, origin: b, lifted: false, timer }
 }
 
 function stopDrag(save = true) {
   if (!drag) return
   clearInterval(drag.timer)
+  const { lifted, origin } = drag
   drag = null
   if (save && pet) {
     const b = pet.getBounds()
@@ -401,7 +430,11 @@ function stopDrag(save = true) {
     if (!sameRect(fit, b)) pet.setBounds(fit)
     displaced = false
     savePosition(fit.x, fit.y) // remembered for the next launch
-  }
+    if (lifted) {
+      pet.webContents.send('drag', 'drop')
+      flyDesk(origin, fit, () => { if (pet && !pet.isDestroyed()) pet.webContents.send('drag', 'landed') })
+    }
+  } else if (lifted && pet) { pet.webContents.send('drag', 'drop'); pet.webContents.send('drag', 'landed') }
 }
 
 // ─────────────────────── settings window ───────────────────────
@@ -504,7 +537,7 @@ function rebuildTrayMenu() {
       { label: pet?.isVisible() ? t(L, 'tray_hide') : t(L, 'tray_show'), click: toggleVisible },
       { label: t(L, 'qa_title'), click: toggleQuick },
       { label: t(L, 'tray_settings'), click: openSettings },
-      { type: 'separator' },
+      { label: t(L, 'walk_now'), click: () => sendPet('roam', 'request') },
       { type: 'separator' },
       ...focusMenu(L),
       { label: t(L, 'tray_dnd'), type: 'checkbox', checked: s.dnd, click: (i) => applyPatch({ dnd: i.checked }) },
@@ -539,8 +572,14 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     app.setAppUserModelId('com.marwin.littlecat')
     lockDownNetwork()
+    initPlayWindows({ pet: () => pet, webPrefs, loadPage, watch: watchWindow, settings: () => store.store })
     createPet()
     createTray()
+    setTimeout(warmDesk, 2500) // ready before the first drag
+    ipcMain.on('roam:start', () => startRoam())
+    ipcMain.on('roam:recall', () => recallRoam())
+    ipcMain.on('roam:stop', () => endRoam())
+    ipcMain.on('roam:walkNow', () => { quickWin?.hide(); sendPet('roam', 'request') })
     if (crashedBefore) log('session', 'recovered after an unclean exit')
     screen.on('display-added', onDisplaysChanged)
     screen.on('display-removed', onDisplaysChanged)
@@ -568,6 +607,18 @@ if (!app.requestSingleInstanceLock()) {
       const c = parseRemindCmd(raw, Date.now())
       return c && reminders ? reminders.cmd(c) : reminders?.view()
     })
+    const extras = initPlayerData({
+      get: () => store.store,
+      save: (p) => { store.set(p) }, // counters only: no need to redraw every window
+      apply: applyPatch,
+      say: (m) => sendPet('say', m),
+      parent: () => (settingsWin && !settingsWin.isDestroyed() ? settingsWin : null),
+      reminders: () => reminders?.view(),
+      remind: (c) => { reminders?.cmd(c) },
+      focusTodayMs: () => focus?.view().stats.todayMs ?? 0
+    })
+    bus.on('focus:completed', () => extras.count('focus'))
+    if (!store.get('onboarded')) openSettings()
     system = new SystemService(bus, scheduler, () => store.store, sendAll, (hidden) => {
       if (!pet || pet.isDestroyed()) return
       if (hidden) { if (pet.isVisible()) { hiddenBySystem = true; pet.hide() } }
@@ -641,7 +692,7 @@ if (!app.requestSingleInstanceLock()) {
       ignoreNow = ignore
       applyIgnore()
     })
-    ipcMain.on('pet:dragStart', startDrag)
+    ipcMain.on('pet:dragStart', (_e, grab: unknown) => startDrag(grab))
     ipcMain.on('pet:dragStop', () => stopDrag())
     ipcMain.on('pet:alive', () => { lastAlive = Date.now() })
     ipcMain.on('pet:heal', healClicks)
